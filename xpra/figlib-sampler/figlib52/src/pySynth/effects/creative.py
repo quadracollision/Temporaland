@@ -378,6 +378,52 @@ def apply_sidechain(audio, rate=2.0, depth=0.7, shape=0.5,
     return audio * gain
 
 
+def apply_keyed_sidechain(audio, depth=0.85, threshold=0.10, attack=0.003,
+                          release=0.15, sample_rate=44100, *, key_audio=None):
+    """Duck audio in response to a separate mono or stereo trigger signal."""
+    if key_audio is None or not len(audio):
+        return audio
+    key = np.abs(np.asarray(key_audio, dtype=np.float32))
+    if key.ndim == 2:
+        key = np.max(key, axis=1)
+    if key.shape != (len(audio),):
+        raise ValueError("sidechain key must have one sample per target frame")
+    gain = keyed_sidechain_gain(key, depth, threshold, attack, release, sample_rate)
+    return audio * (gain[:, None] if audio.ndim == 2 else gain)
+
+
+def keyed_sidechain_gain(key, depth=0.85, threshold=0.10, attack=0.003,
+                         release=0.15, sample_rate=44100, out=None):
+    """Build gain from a rectified mono trigger, optionally overwriting it."""
+    attack_coef = float(np.exp(-1 / (max(attack, 1e-6) * sample_rate)))
+    release_coef = float(np.exp(-1 / (max(release, 1e-6) * sample_rate)))
+    depth = float(np.clip(depth, 0, 1))
+    gain = np.empty_like(key) if out is None else out
+    level = 0.0
+    threshold = max(threshold, 1e-6)
+    for start in range(0, len(key), 8192):
+        demand = np.clip(key[start:start + 8192] / threshold, 0, 1)
+        block = []
+        for peak in demand.tolist():
+            if peak >= level:
+                level = peak + attack_coef * (level - peak)
+            else:
+                level = max(peak, release_coef * level)
+            block.append(1 - depth * level)
+        gain[start:start + len(block)] = block
+    return gain
+
+
+apply_sidechain.display_name = "Pump"
+apply_keyed_sidechain.display_name = "Sidechain"
+apply_keyed_sidechain.parameter_specs = {
+    "depth": {"label": "Depth", "low": 0.0, "high": 1.0, "integer": False, "log": False},
+    "threshold": {"label": "Trigger level", "low": 0.005, "high": 1.0, "integer": False, "log": False},
+    "attack": {"label": "Attack", "low": 0.0001, "high": 0.05, "integer": False, "log": True},
+    "release": {"label": "Release", "low": 0.01, "high": 1.0, "integer": False, "log": True},
+}
+
+
 # ══════════════════════════════════════════════════════════════
 # Reverse  (full or partial buffer reversal)
 # ══════════════════════════════════════════════════════════════

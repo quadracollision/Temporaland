@@ -1,9 +1,11 @@
 """FigLib effect catalog, rack, and parameter editor."""
 
 import tkinter as tk
-from tkinter import ttk
+from tkinter import messagebox, ttk
+from . import file_picker as filedialog
 
 from pySynth.routing import EFFECT_DISPATCH
+from pySynth.effects.pure_data import import_pd_effect
 
 from .knob import Knob
 from .parameters import ENUM_OPTIONS, numeric_defaults, parameter_control_spec
@@ -31,7 +33,7 @@ class EffectRack(tk.Frame):
 
     @classmethod
     def display_name(cls, name):
-        return cls.DISPLAY_NAMES.get(name, name)
+        return cls.DISPLAY_NAMES.get(name, getattr(EFFECT_DISPATCH.get(name), "display_name", name))
 
     def __init__(self, master, app):
         super().__init__(master, bg="#d7d7d7")
@@ -41,7 +43,7 @@ class EffectRack(tk.Frame):
 
         left = tk.Frame(self, bg="#d7d7d7")
         left.pack(side="left", fill="y", padx=6, pady=6)
-        tk.Label(left, text=f"All {len(EFFECT_DISPATCH)} FigLib effects", bg="#d7d7d7",
+        tk.Label(left, text="FigLib effects", bg="#d7d7d7",
                  font=("Sans", 10, "bold")).pack(anchor="w")
         tk.Entry(left, textvariable=self.search, width=24).pack(fill="x", pady=3)
         self.catalog = tk.Listbox(left, width=27, height=21, exportselection=False)
@@ -87,7 +89,9 @@ class EffectRack(tk.Frame):
         query = self.search.get().strip().lower()
         self.catalog.delete(0, "end")
         for name in sorted(EFFECT_DISPATCH):
-            if query in name:
+            if name == "keyed_sidechain":
+                continue  # FigSynth's single-instrument rack has no trigger bus.
+            if query in name or query in self.display_name(name).lower():
                 self.catalog.insert("end", self.display_name(name))
 
     def refresh_chain(self, select=None):
@@ -112,15 +116,33 @@ class EffectRack(tk.Frame):
         displayed = self.catalog.get(selection[0])
         name = next((key for key in EFFECT_DISPATCH
                      if self.display_name(key) == displayed), displayed)
-        self.app.effects.append({
-            "type": name,
-            "params": numeric_defaults(EFFECT_DISPATCH[name]),
-            "enabled": True,
-        })
+        parameters = numeric_defaults(EFFECT_DISPATCH[name])
+        if name == "pure_data":
+            bundle = self._choose_pd_bundle()
+            if bundle is None:
+                return
+            parameters["bundle"] = bundle
+        self.app.effects.append({"type": name, "params": parameters, "enabled": True})
         self.refresh_chain(len(self.app.effects) - 1)
         self.app.refresh_assignment_targets()
         self.app.schedule_waveform()
         self.app.schedule_macro_rebuild()
+
+    def _choose_pd_bundle(self):
+        path = filedialog.askopenfilename(title="Import Pure Data effect",
+            filetypes=(("Pure Data effect or bundle", "*.pd *.zip"), ("All files", "*")))
+        if path:
+            try:
+                return import_pd_effect(path)
+            except (OSError, ValueError, UnicodeError) as error:
+                messagebox.showerror("Could not import Pure Data effect", str(error))
+        return None
+
+    def _replace_pd_bundle(self, effect):
+        bundle = self._choose_pd_bundle()
+        if bundle is not None:
+            self.app.effect_parameter_changed(effect, "bundle", bundle)
+            self.show_params()
 
     def remove(self):
         index = self.selected()
@@ -151,6 +173,7 @@ class EffectRack(tk.Frame):
         self.app.schedule_macro_rebuild()
 
     def show_params(self):
+        self.parameter_controls = {}
         for child in self.params.winfo_children():
             child.destroy()
         index = self.selected()
@@ -166,13 +189,21 @@ class EffectRack(tk.Frame):
         if effect["type"] == "eq12":
             self._show_eq_faders(effect, defaults)
             return
+        if effect["type"] == "pure_data":
+            bundle = effect.get("params", {}).get("bundle") or {}
+            tk.Label(self.params, text=bundle.get("name", "Choose a Pure Data effect"),
+                     bg="#d7d7d7", wraplength=260).grid(row=24, column=0, columnspan=3, sticky="w")
+            tk.Button(self.params, text="Replace patch…",
+                      command=lambda: self._replace_pd_bundle(effect)).grid(row=25, column=0, sticky="w")
+            defaults.pop("bundle", None)
         numeric_index = 0
         text_row = 20
         for name, default in defaults.items():
             value = effect["params"].get(name, default)
-            label = self.PARAMETER_NAMES.get((effect["type"], name), name)
+            metadata = getattr(EFFECT_DISPATCH[effect["type"]], "parameter_specs", {}).get(name, {})
+            label = self.PARAMETER_NAMES.get((effect["type"], name), metadata.get("label", name))
             enum_values = ENUM_OPTIONS.get((effect["type"], name))
-            spec = parameter_control_spec(name, default)
+            spec = parameter_control_spec(name, default, EFFECT_DISPATCH[effect["type"]])
             if enum_values:
                 row = text_row
                 text_row += 1
@@ -180,6 +211,7 @@ class EffectRack(tk.Frame):
                          bg="#d7d7d7").grid(
                              row=row, column=0, sticky="e", padx=4, pady=4)
                 variable = tk.StringVar(value=str(value))
+                self.parameter_controls[name] = variable
                 box = ttk.Combobox(
                     self.params, textvariable=variable, values=enum_values,
                     state="readonly", width=16)
@@ -192,6 +224,7 @@ class EffectRack(tk.Frame):
                 row = text_row
                 text_row += 1
                 variable = tk.BooleanVar(value=bool(value))
+                self.parameter_controls[name] = variable
                 tk.Checkbutton(
                     self.params, text=name, variable=variable, bg="#d7d7d7",
                     command=lambda fx=effect, parameter=name, var=variable:
@@ -212,6 +245,7 @@ class EffectRack(tk.Frame):
                         fx, parameter,
                         int(round(new_value)) if metadata.get("integer") else new_value))
                 control.grid(row=row, column=column, padx=4, pady=3)
+                self.parameter_controls[name] = control
             else:
                 row = text_row
                 text_row += 1
@@ -219,6 +253,7 @@ class EffectRack(tk.Frame):
                          bg="#d7d7d7").grid(
                              row=row, column=0, sticky="e", padx=4, pady=4)
                 variable = tk.StringVar(value=str(value))
+                self.parameter_controls[name] = variable
                 entry = tk.Entry(self.params, textvariable=variable, width=18)
                 entry.grid(row=row, column=1, columnspan=2, sticky="w", padx=4, pady=4)
                 entry.bind(
@@ -241,6 +276,7 @@ class EffectRack(tk.Frame):
                 strip, text=label, bg="#d7d7d7", font=("Sans", 8, "bold")
             ).pack()
             variable = tk.DoubleVar(value=value)
+            self.parameter_controls[name] = variable
             fader = tk.Scale(
                 strip, variable=variable, from_=24.0, to=-24.0,
                 resolution=0.1, orient="vertical", length=300,
@@ -251,3 +287,11 @@ class EffectRack(tk.Frame):
                 self.app.effect_parameter_changed(fx, parameter, float(raw)))
             fader.pack()
             tk.Label(strip, text="dB", bg="#d7d7d7", fg="#555555").pack()
+
+    def update_parameter(self, effect, name, value):
+        index = self.selected()
+        if index is None or self.app.effects[index] is not effect:
+            return
+        control = getattr(self, "parameter_controls", {}).get(name)
+        if control is not None and control.get() != value:
+            control.set(value)

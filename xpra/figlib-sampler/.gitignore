@@ -8,3 +8,6 @@ __pycache__/
 *.fig
 .venv/
 venv/
+*.so
+*.pd_linux
+*.jar

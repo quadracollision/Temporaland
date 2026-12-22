@@ -1,0 +1,10 @@
+#!/usr/bin/env sh
+set -eu
+if [ -n "${FIGLIB_SAMPLER_ROOT:-}" ]; then
+    root=$FIGLIB_SAMPLER_ROOT
+else
+    root=/usr/local/share/temporaman/figlib-sampler
+fi
+export PYTHONPATH="$root${PYTHONPATH:+:$PYTHONPATH}"
+export OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-1}"
+exec python3 -m figsynth.pd_worker "$@"

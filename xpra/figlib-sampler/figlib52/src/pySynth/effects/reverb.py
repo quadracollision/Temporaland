@@ -1,6 +1,15 @@
 import numpy as np
 from scipy import signal
 
+def _sparse_filter(audio, delay, numerator, feedback):
+    # Each residue class is an independent first-order filter. This evaluates
+    # the same sparse transfer function in O(N), rather than O(N * delay).
+    padded = np.pad(audio, ((0, -len(audio) % delay),) + ((0, 0),) * (audio.ndim - 1))
+    rows = padded.reshape((-1, delay) + audio.shape[1:])
+    filtered = signal.lfilter(numerator, [1., -feedback], rows, axis=0)
+    return filtered.reshape(padded.shape)[:len(audio)]
+
+
 def apply_reverb(audio, decay=0.5, mix=0.3, sample_rate=44100):
     """
     Schroeder Reverb Implementation.
@@ -25,12 +34,7 @@ def apply_reverb(audio, decay=0.5, mix=0.3, sample_rate=44100):
         
         # Comb Filter: y[n] = x[n] + g * y[n-D]
         # b = [1], a = [1, 0... -g]
-        b = [1.0]
-        a = np.zeros(d_samples + 1)
-        a[0] = 1.0
-        a[-1] = -g
-        
-        comb_signal = signal.lfilter(b, a, audio, axis=0)
+        comb_signal = _sparse_filter(audio, d_samples, [1.], g)
         combs_out += comb_signal
         
     # Series Allpass Filters
@@ -46,16 +50,8 @@ def apply_reverb(audio, decay=0.5, mix=0.3, sample_rate=44100):
         # Allpass: H(z) = (-g + z^-D) / (1 - g*z^-D)
         # b = [-g, 0... 1]
         # a = [1, 0... -g]
-        b = np.zeros(d_samples + 1)
-        b[0] = -ap_gain
-        b[-1] = 1.0
-        
-        a = np.zeros(d_samples + 1)
-        a[0] = 1.0
-        a[-1] = -ap_gain
-        
-        last_out = signal.lfilter(b, a, last_out, axis=0)
-        
+        last_out = _sparse_filter(last_out, d_samples, [-ap_gain, 1.], ap_gain)
+
     # Wet/Dry Mix
     # Reverb output can be loud, maybe normalize?
     # Simple mix

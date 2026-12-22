@@ -4,20 +4,25 @@ import copy
 import json
 import os
 import tempfile
+import tkinter as tk
 import threading
-from tkinter import filedialog, messagebox
+from tkinter import messagebox
+from . import file_picker as filedialog
 
 import numpy as np
 import soundfile as sf
 from pySynth.routing import EFFECT_DISPATCH
 
+from .key_samples import saved_key_samples, serialize_key_samples
+from .length import saved_length
 from .oscillators import sample_oscillator
 from .parameters import numeric_defaults
-from .music import CHORDS
+from .music import CHORDS, arp_step_seconds, arp_tempo, saved_arp_timing
 
 FORMAT_NAME = "FigSynth2 patch"
 FORMAT_VERSION = 1
-MAX_PATCH_BYTES = 2 * 1024 * 1024
+INIT_PRESET = "Init"
+MAX_PATCH_BYTES = 16 * 1024 * 1024
 RATE = 44100
 IMPORTS = os.environ.get("TEMPORAMAN_IMPORTS", "/srv/audacity-studio/imports")
 PATCH_DIRECTORY = os.environ.get("TEMPORAMAN_PATCHES", "/srv/audacity-studio/projects")
@@ -57,7 +62,7 @@ def validate_patch_document(document):
 
 def read_patch(path):
     if os.path.getsize(path) > MAX_PATCH_BYTES:
-        raise ValueError("Patch file is larger than 2 MB")
+        raise ValueError("Patch file is larger than 16 MB")
     with open(path, "r", encoding="utf-8") as patch_file:
         document = json.load(patch_file)
     return validate_patch_document(document)
@@ -70,9 +75,11 @@ def write_patch(path, document):
     descriptor, temporary = tempfile.mkstemp(
         prefix=".figsynth-", suffix=".fig.tmp", dir=directory, text=True)
     try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as patch_file:
-            json.dump(document, patch_file, indent=2, sort_keys=True, default=_json_default)
-            patch_file.write("\n")
+        with os.fdopen(descriptor, "wb") as patch_file:
+            encoded = (json.dumps(document, indent=2, sort_keys=True, default=_json_default) + "\n").encode("utf-8")
+            if len(encoded) > MAX_PATCH_BYTES:
+                raise ValueError("Patch file is larger than 16 MB")
+            patch_file.write(encoded)
         os.replace(temporary, path)
     except Exception:
         try:
@@ -111,12 +118,15 @@ class PatchLogicMixin:
             "settings": {
                 "start": float(self.start),
                 "end": float(self.end),
-                "duration": float(self.duration.get()),
+                "duration": saved_length(self.duration.get()),
                 "loop": bool(self.loop.get()),
                 "loop_count": int(self.loop_count.get()),
                 "arpeggiator": bool(self.arpeggiator.get()),
-                "arp_step": float(self.arp_step.get()),
+                "arp_bpm": arp_tempo(self.arp_bpm.get()),
+                "arp_division": self.arp_division.get(),
+                "arp_step": arp_step_seconds(self.arp_bpm.get(), self.arp_division.get()),
                 "arp_order": list(self.arp_order),
+                "key_samples": serialize_key_samples(self.key_samples),
                 "keyboard_choice": self.keyboard_choice.get(),
                 "custom_notes": sorted(self.custom_notes),
                 "shape_root": self.shape_root,
@@ -129,16 +139,30 @@ class PatchLogicMixin:
 
     def save_patch(self):
         initial = PATCH_DIRECTORY if os.path.isdir(PATCH_DIRECTORY) else os.path.expanduser("~")
+        filetypes = (("FigSynth2 patch", "*.fig"), ("Pure Data patch", "*.pd"))
+        format_name = tk.StringVar(master=self.root, value=filetypes[0][0])
         path = filedialog.asksaveasfilename(
-            initialdir=initial,
-            initialfile="figsynth_patch.fig",
-            title="Save FigSynth2 patch",
-            defaultextension=".fig",
-            filetypes=(("FigSynth2 patches", "*.fig"), ("All files", "*")))
+            parent=self.root, initialdir=initial, initialfile="figsynth_patch",
+            title="Save patch", filetypes=filetypes, typevariable=format_name,
+            defaultextension="")
         if not path:
             return
+        suffix = os.path.splitext(path)[1].lower()
+        if not suffix:
+            suffix = ".pd" if format_name.get() == filetypes[1][0] else ".fig"
+            path += suffix
+            if os.path.exists(path) and not messagebox.askyesno(
+                    "Replace patch?", f"Replace {os.path.basename(path)}?", parent=self.root):
+                return
         try:
-            write_patch(path, self.patch_document())
+            document = self.patch_document()
+            if suffix == ".pd":
+                from .pd_export import export_pd
+                export_pd(document, path)
+            elif suffix == ".fig":
+                write_patch(path, document)
+            else:
+                raise ValueError("Choose a .fig or .pd file")
             self.status.set(f"Saved patch {os.path.basename(path)}.")
         except Exception as error:
             messagebox.showerror("Could not save patch", str(error))
@@ -183,9 +207,10 @@ class PatchLogicMixin:
                 raise ValueError("Samples are limited to 2 minutes")
 
         settings = document.get("settings", {})
+        key_samples = saved_key_samples(settings)
         start = max(0.0, min(1.0, float(settings.get("start", 0.0))))
         end = max(start + .005, min(1.0, float(settings.get("end", 1.0))))
-        duration = max(.1, min(12.0, float(settings.get("duration", 2.0))))
+        duration = saved_length(settings.get("duration", 2.0))
         lfo_target = settings.get("lfo_target", "pitch")
         if lfo_target not in ("pitch", "volume", "filter"):
             raise ValueError(f"Invalid LFO target: {lfo_target!r}")
@@ -209,7 +234,11 @@ class PatchLogicMixin:
         self.loop.set(bool(settings.get("loop", False)))
         self.loop_count.set(max(0, min(64, int(settings.get("loop_count", 2)))))
         self.arpeggiator.set(bool(settings.get("arpeggiator", False)))
-        self.arp_step.set(max(.05, min(2.0, float(settings.get("arp_step", .25)))))
+        bpm, division = saved_arp_timing(settings)
+        self.arp_bpm.set(str(int(bpm)) if bpm.is_integer() else str(bpm))
+        self.arp_division.set(division)
+        self.key_samples = key_samples
+        self.pending_chop = None
         choice = settings.get("keyboard_choice", "Single note")
         allowed_choices = {"Single note", "Custom chord", *
                            (f"Chord — {name}" for name in CHORDS)}
@@ -248,7 +277,7 @@ class PatchLogicMixin:
         self.update_arp_controls()
         self.lfo_target.set(lfo_target)
         genre = settings.get("genre")
-        if genre in self.randomizer.genres:
+        if genre == INIT_PRESET or genre in self.randomizer.genres:
             self.genre.set(genre)
 
         shape = document.get("shape", {})

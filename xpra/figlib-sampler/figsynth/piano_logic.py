@@ -5,7 +5,8 @@ import inspect
 import os
 import threading
 import time
-from tkinter import filedialog, messagebox
+from tkinter import messagebox
+from . import file_picker as filedialog
 
 import numpy as np
 import soundfile as sf
@@ -13,6 +14,8 @@ from pySynth.modulation import Envelope
 from pySynth.routing import EFFECT_DISPATCH
 from pySynth.synth import FiggyGenSynth
 
+from .key_samples import render_sample_voice
+from .length import parse_length, saved_length
 from .music import note_name
 from .parameters import numeric_defaults, parameter_control_spec
 
@@ -58,7 +61,7 @@ class PianoRollLogicMixin:
             "assignments": assignment_state,
             "start": self.start,
             "end": self.end,
-            "duration": float(self.duration.get()),
+            "duration": saved_length(self.duration.get()),
             "loop": bool(self.loop.get()),
             "lfo_target": self.lfo_target.get(),
             "genre": self.genre.get(),
@@ -93,7 +96,7 @@ class PianoRollLogicMixin:
             if parameter not in defaults:
                 continue
             default = defaults[parameter]
-            spec = parameter_control_spec(parameter, default)
+            spec = parameter_control_spec(parameter, default, EFFECT_DISPATCH[effect["type"]])
             value = effect.get("params", {}).get(parameter, default)
             if spec["kind"] == "knob":
                 low, high, endless, step = spec["low"], spec["high"], False, None
@@ -153,7 +156,9 @@ class PianoRollLogicMixin:
     def _render_sound_state(state, note):
         """Render a captured hit without reading or mutating Tk UI state."""
         knobs = state["knobs"]
-        duration = max(.05, float(state["duration"]))
+        duration = parse_length(state["duration"])
+        if duration == 0:
+            return np.zeros((0, 2))
         if state["mode"] == "sample":
             sample = state["sample"]
             if sample is None:
@@ -163,17 +168,8 @@ class PianoRollLogicMixin:
             source = sample[lo:max(lo + 1, hi)]
             ratio = (2 ** ((note - 60 + knobs["Pitch"]) / 12.0)
                      * state["sample_rate"] / RATE)
-            wanted = max(1, int(duration * RATE))
-            positions = np.arange(wanted, dtype=np.float64) * ratio
-            if state["loop"]:
-                positions %= max(1, len(source) - 1)
-            valid = positions < len(source) - 1
-            audio = np.zeros((wanted, source.shape[1]), dtype=np.float64)
-            points = positions[valid]
-            left = points.astype(np.int64)
-            frac = (points - left)[:, None]
-            audio[valid] = (source[left] * (1 - frac)
-                            + source[np.minimum(left + 1, len(source) - 1)] * frac)
+            audio = render_sample_voice(source, ratio, RATE, max(.05, duration) if duration is not None else None,
+                                        state["loop"])
             env = Envelope(attack=knobs["Attack"], decay=knobs["Decay"],
                            sustain_level=knobs["Sustain"], release=knobs["Release"])
             audio *= env.get_envelope(len(audio))[:, None]
@@ -186,7 +182,7 @@ class PianoRollLogicMixin:
             synth.envelope = Envelope(attack=knobs["Attack"], decay=knobs["Decay"],
                                       sustain_level=knobs["Sustain"], release=knobs["Release"])
             frequency = 440 * 2 ** ((note + knobs["Pitch"] - 69) / 12)
-            audio = synth.render(duration, frequency)
+            audio = synth.render(max(.05, duration or 2.0), frequency)
         if audio.ndim == 1:
             audio = np.column_stack((audio, audio))
         if state["mode"] == "synth" and (state["start"] > 0.0 or state["end"] < 1.0):
@@ -299,11 +295,13 @@ class PianoRollLogicMixin:
         self.status.set(f"Playing {len(hits)} piano-roll hit(s) at {bpm:.0f} BPM.")
 
     def stop_audio(self):
+        self._play_request += 1
         with self._stream_lock:
             self._stream_token += 1
             process = self._stream_process
             self._stream_process = None
             self._stream_buffer = None
+            self._stream_waveform = False
             self._stream_repeats_remaining = 1
         if process and process.poll() is None:
             process.terminate()

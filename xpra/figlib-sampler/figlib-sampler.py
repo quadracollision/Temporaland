@@ -7,12 +7,15 @@ import copy
 import sys
 import threading
 import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
+from tkinter import messagebox, ttk
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-FIGLIB_ROOT = os.path.join(HERE, "figlib52")
 sys.path.insert(0, HERE)
-sys.path.insert(0, os.path.join(FIGLIB_ROOT, "src"))
+from figsynth.figlib_runtime import figlib_source
+
+FIGLIB_SOURCE = figlib_source(HERE)
+FIGLIB_ROOT = os.path.dirname(FIGLIB_SOURCE)
+sys.path.insert(0, FIGLIB_SOURCE)
 
 import numpy as np
 import soundfile as sf
@@ -22,10 +25,17 @@ from pySynth.oscillator import Oscillator
 from pySynth.routing import EFFECT_DISPATCH
 from pySynth.synth import FiggyGenSynth
 
-from figsynth.audio_logic import AudioLogicMixin
+from figsynth.audio_logic import AudioLogicMixin, tape_is_open
+from figsynth.chord_library import open_chord_library
 from figsynth.effect_rack import EffectRack
+from figsynth.effect_tail import MAX_TAIL_SECONDS, ring_out_effect, trim_ringout
+from figsynth.key_samples import SampleChop
 from figsynth.knob import Knob
-from figsynth.music import CHORDS, KEY_NOTES, NOTE_NAMES, note_name, notes_label
+from figsynth.length import parse_length, saved_length
+from figsynth.music import (
+    ARP_DIVISIONS, ARP_TEMPO_RANGE, CHORDS, KEY_NOTES, NOTE_NAMES, note_name, notes_label,
+    arp_bpm_for_length,
+)
 from figsynth.oscillators import (
     OscillatorForm,
     default_oscillator,
@@ -41,14 +51,16 @@ from figsynth.parameters import (
 )
 from figsynth.piano_roll import PianoRoll
 from figsynth.piano_logic import PianoRollLogicMixin
-from figsynth.patches import PatchLogicMixin
+from figsynth.patches import INIT_PRESET, PatchLogicMixin
+from figsynth.recording import RecordingMixin
+from figsynth.sample_picker import pick_sample
 from figsynth.waveform import Waveform
 
 RATE = 44100
 IMPORTS = os.environ.get("TEMPORAMAN_IMPORTS", "/srv/audacity-studio/imports")
 EXPORTS = os.environ.get("TEMPORAMAN_EXPORTS", "/srv/audacity-studio/exports")
 PULSE_SINK = os.environ.get("PULSE_SINK", "studio")
-class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin):
+class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin, RecordingMixin):
     def __init__(self, root):
         self.root = root
         root.title("FigSynth2")
@@ -58,6 +70,9 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin):
         self.sample = None
         self.sample_rate = RATE
         self.sample_path = None
+        self.sample_folder = None
+        self.recording_directory = IMPORTS
+        self.init_recording()
         self.live_source = None
         self.live_effect_source = None
         self.live_loop_start = 0
@@ -90,9 +105,12 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin):
         self._live_refresh_busy = False
         self._live_refresh_pending = False
         self._stream_lock = threading.Lock()
+        self._play_lock = threading.Lock()
+        self._play_request = 0
         self._stream_process = None
         self._stream_buffer = None
         self._stream_position = 0
+        self._stream_waveform = False
         self._stream_repeats_remaining = 1
         self._stream_token = 0
         self._live_wet_cache = {}
@@ -110,8 +128,11 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin):
         self.play_mode = tk.StringVar(value="Note")
         self.keyboard_choice = tk.StringVar(value="Single note")
         self.arpeggiator = tk.BooleanVar(value=False)
-        self.arp_step = tk.DoubleVar(value=.25)
+        self.arp_bpm = tk.StringVar(value="120")
+        self.arp_division = tk.StringVar(value="1/8")
         self.arp_order = []
+        self.key_samples = {}
+        self.pending_chop = None
         self.arp_capture = False
         self.arp_order_text = tk.StringVar(value="Order: —")
         self.custom_notes = set()
@@ -146,17 +167,23 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin):
         tk.Label(top, text="FIGSYNTH2", bg="#c6c6c6",
                  font=("Sans", 14, "bold")).pack(side="left", padx=8, pady=6)
         tk.Button(top, text="Reset defaults", command=self.reset_defaults).pack(side="left", padx=3)
-        genres = sorted(self.randomizer.genres)
+        genres = [INIT_PRESET, *sorted(self.randomizer.genres)]
         genre_box = ttk.Combobox(top, textvariable=self.genre, values=genres,
                                  state="readonly", width=12)
         genre_box.pack(side="left", padx=3)
         genre_box.bind("<<ComboboxSelected>>", lambda _event: self.new_sound())
         tk.Button(top, text="Load sample…", command=self.load_sample).pack(side="left", padx=3)
+        self.record_button = tk.Button(top, text="Record In", command=self.toggle_recording)
+        self.record_button.pack(side="left", padx=(3, 0))
+        inputs = tk.Button(top, text="Input…", command=lambda: self.choose_recording_input(inputs))
+        inputs.pack(side="left", padx=(0, 3))
         tk.Button(top, text="Load patch…", command=self.load_patch).pack(side="left", padx=3)
         tk.Button(top, text="Save patch…", command=self.save_patch).pack(side="left", padx=3)
         self.save_button = tk.Button(top, text="Export audio", command=self.export,
                                      font=("Sans", 10, "bold"), bg="#d8f2d8")
-        self.save_button.pack(side="left", padx=10)
+        self.save_button.pack(side="left", padx=5)
+        self.tape_button = tk.Button(top, text="Send to Tape", command=self.send_to_tape)
+        self._update_tape_button()
 
         self.tabs = ttk.Notebook(self.root)
         self.tabs.pack(fill="both", expand=True, padx=6, pady=(5, 0))
@@ -219,9 +246,10 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin):
             side="left", padx=(2, 0))
         tk.Button(options, text="Stop", command=self.stop_audio).pack(side="left", padx=(4, 0))
         tk.Label(options, text="Length", bg="#d7d7d7").pack(side="left", padx=(12, 2))
-        self.duration = tk.DoubleVar(value=2.0)
-        tk.Spinbox(options, from_=.1, to=12, increment=.1, textvariable=self.duration,
-                   width=6).pack(side="left")
+        self.duration = tk.StringVar(value="2.0")
+        length_box = tk.Spinbox(options, from_=0, to=12, increment=.1, textvariable=self.duration, width=6)
+        length_box.pack(side="left")
+        length_box.bind("<Return>", self.finish_length_edit)
         tk.Label(options, text="seconds", bg="#d7d7d7").pack(side="left")
         tk.Label(options, text="LFO →", bg="#d7d7d7").pack(side="left", padx=(15, 2))
         self.lfo_target = tk.StringVar(value="pitch")
@@ -229,13 +257,10 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin):
                      values=("pitch", "volume", "filter"), state="readonly", width=8).pack(side="left")
         chordbar = tk.Frame(main, bg="#d7d7d7")
         chordbar.pack(fill="x", padx=10, pady=2)
-        tk.Label(chordbar, text="Keyboard", bg="#d7d7d7").pack(side="left")
-        keyboard_box = ttk.Combobox(
-            chordbar, textvariable=self.keyboard_choice,
-            values=("Single note", *(f"Chord — {name}" for name in CHORDS), "Custom chord"),
-            state="readonly", width=24)
-        keyboard_box.pack(side="left", padx=(3, 14))
-        keyboard_box.bind("<<ComboboxSelected>>", lambda _event: self.keyboard_choice_changed())
+        tk.Button(chordbar, text="Single note",
+                  command=lambda: self.select_keyboard_choice("Single note")).pack(side="left")
+        tk.Button(chordbar, text="Chord Library…", command=self.show_chord_library).pack(
+            side="left", padx=(3, 14))
         tk.Label(chordbar, text="Octave", bg="#d7d7d7").pack(side="left")
         octave_spin = tk.Spinbox(chordbar, from_=0, to=8, width=3, textvariable=self.octave,
                                  command=self.change_octave)
@@ -267,15 +292,18 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin):
         self.arp_play_button.pack(side="left", padx=3)
         tk.Button(arpbar, text="Clear order", command=self.clear_arp_order).pack(
             side="left", padx=3)
-        tk.Label(arpbar, text="Step", bg="#d7d7d7").pack(side="left", padx=(12, 2))
+        tk.Label(arpbar, text="BPM", bg="#d7d7d7").pack(side="left", padx=(12, 2))
         tk.Spinbox(
-            arpbar, from_=.05, to=2.0, increment=.05, width=5,
-            textvariable=self.arp_step).pack(side="left")
-        tk.Label(arpbar, text="seconds", bg="#d7d7d7").pack(side="left", padx=(2, 10))
-        tk.Label(arpbar, textvariable=self.arp_order_text,
-                 bg="#d7d7d7", fg="#333").pack(side="left")
+            arpbar, from_=ARP_TEMPO_RANGE[0], to=ARP_TEMPO_RANGE[1], increment=1, width=6,
+            textvariable=self.arp_bpm).pack(side="left")
+        tk.Label(arpbar, text="Step", bg="#d7d7d7").pack(side="left", padx=(8, 2))
+        ttk.Combobox(arpbar, textvariable=self.arp_division, values=ARP_DIVISIONS,
+                     state="readonly", width=5).pack(side="left", padx=(0, 10))
+        self.arp_fit_button = tk.Button(arpbar, text="Fit to Length", command=self.fit_arpeggio_to_length)
+        self.arp_order_label = tk.Label(arpbar, textvariable=self.arp_order_text, bg="#d7d7d7", fg="#333")
+        self.arp_order_label.pack(side="left")
 
-        keys = tk.LabelFrame(main, text="Play (computer keys: Z row / Q row)", bg="#d7d7d7")
+        keys = tk.Frame(main, bg="#d7d7d7")
         keys.pack(fill="both", expand=True, padx=6, pady=5)
         self._keyboard(keys)
 
@@ -303,6 +331,15 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin):
         self.loop.trace_add("write", self.schedule_waveform)
         self.lfo_target.trace_add("write", self.schedule_waveform)
         self.mode_changed()
+
+    def _update_tape_button(self):
+        visible = tape_is_open()
+        packed = bool(self.tape_button.winfo_manager())
+        if visible and not packed:
+            self.tape_button.pack(side="left", padx=3, after=self.save_button)
+        elif packed and not visible:
+            self.tape_button.pack_forget()
+        self.root.after(250, self._update_tape_button)
 
     def _build_oscillator_tab(self, parent):
         left = tk.Frame(parent, bg="#d7d7d7")
@@ -354,6 +391,7 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin):
         return (index, oscillators[index]) if index < len(oscillators) else (None, None)
 
     def show_oscillator(self):
+        self.osc_controls = {}
         for child in self.osc_editor.winfo_children():
             child.destroy()
         index, config = self.selected_oscillator()
@@ -371,6 +409,7 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin):
         tk.Label(self.osc_editor, text="Waveform", bg="#d7d7d7").grid(
             row=2, column=0, sticky="e", padx=5)
         waveform = tk.StringVar(value=config.get("waveform", "sine"))
+        self.osc_controls["waveform"] = waveform
         waveforms = ("sample",) if is_sample else tuple(
             w for w in Oscillator.WAVEFORMS if w != "sample")
         box = ttk.Combobox(self.osc_editor, textvariable=waveform,
@@ -418,6 +457,7 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin):
                 self.set_oscillator_parameter(
                     c, n, int(round(new_value)) if is_int else new_value))
             knob.grid(row=row + 3, column=column, padx=5, pady=4)
+            self.osc_controls[name] = knob
 
     def set_oscillator_parameter(self, config, name, value):
         config[name] = value
@@ -544,6 +584,8 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin):
         self.status.set("Blank custom synth created.")
 
     def reset_defaults(self):
+        if self.genre.get() == INIT_PRESET:
+            self.genre.set("keys")
         self.clear_macro_assignments()
         for name in self.knobs:
             self._restore_main_knob(name)
@@ -567,7 +609,10 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin):
         self.lfo_target.set("pitch")
         self.keyboard_choice.set("Single note")
         self.arpeggiator.set(False)
-        self.arp_step.set(.25)
+        self.arp_bpm.set("120")
+        self.arp_division.set("1/8")
+        self.key_samples.clear()
+        self.pending_chop = None
         self.arp_order.clear()
         self.arp_capture = False
         self.update_arp_controls()
@@ -616,11 +661,14 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin):
             shape_root = self.play_mode.get() == "Chord shape" and midi == self.shape_root
             color = "#ffca57" if shape_root else "#9fe3aa" if shape_selected else "#9fd4ff" if custom_selected else "white"
             order = self.arp_positions(midi)
-            text = note_name(midi) + (f"\n{order}" if order else "")
+            text = note_name(midi) + ("*" if midi in self.key_samples else "")
+            text += f"\n{order}" if order else ""
             b = tk.Button(frame, text=text,
                           bg=color,
                           activebackground="#d8f2d8",
                           command=lambda n=midi: self.trigger_key(n))
+            if midi in self.key_samples:
+                b.bind("<Button-3>", lambda event, n=midi: self.show_key_sample_menu(event, n))
             b.place(relx=i / len(white_notes), rely=0, relwidth=1 / len(white_notes), relheight=1)
         for midi in notes:
             if midi % 12 in black:
@@ -631,12 +679,15 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin):
                 shape_root = self.play_mode.get() == "Chord shape" and midi == self.shape_root
                 color = "#ffca57" if shape_root else "#3d9955" if shape_selected else "#2c78c4" if custom_selected else "#202020"
                 order = self.arp_positions(midi)
-                text = NOTE_NAMES[midi % 12] + (f"\n{order}" if order else "")
+                text = NOTE_NAMES[midi % 12] + ("*" if midi in self.key_samples else "")
+                text += f"\n{order}" if order else ""
                 b = tk.Button(frame, text=text,
                               fg="#111" if shape_root else "white",
                               bg=color,
                               activebackground="#4b6a50",
                               command=lambda n=midi: self.trigger_key(n))
+                if midi in self.key_samples:
+                    b.bind("<Button-3>", lambda event, n=midi: self.show_key_sample_menu(event, n))
                 b.place(relx=x, rely=0, relwidth=.6 / len(white_notes), relheight=.62)
 
     def mode_changed(self):
@@ -645,12 +696,55 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin):
             text = ""
             self.clear_custom_button.configure(state="disabled")
         elif mode == "Chord shape":
-            text = "" if self.shape_root is None else self.shape_description()
+            text = self.chord_type.get() if self.shape_root is None else self.shape_description()
             self.clear_custom_button.configure(state="disabled")
         else:
-            text = ""
+            text = "Custom chord"
             self.clear_custom_button.configure(state="normal")
         self.chord_help.configure(text=text)
+        self.redraw_keyboard()
+
+    def show_chord_library(self):
+        root_note = self.shape_root if self.play_mode.get() == "Chord shape" else self.current_note
+        open_chord_library(self.root, self.keyboard_choice.get(),
+                           self.current_note if root_note is None else root_note,
+                           self.select_keyboard_choice)
+
+    def select_keyboard_choice(self, choice):
+        if choice != self.keyboard_choice.get():
+            self.keyboard_choice.set(choice)
+            self.keyboard_choice_changed()
+
+    def begin_chop_assignment(self):
+        if self.mode.get() != "sample" or not self.sample_path or self.sample is None or not len(self.sample):
+            return
+        length = len(self.sample)
+        first = min(length - 1, int(self.start * length))
+        end = min(length, max(first + 1, int(self.end * length)))
+        pitch = self.knobs["Pitch"].get() if "Pitch" not in self.control_assignments else 0
+        self.pending_chop = SampleChop(self.sample_path, first, end, pitch)
+        self.status.set("Click a piano key to assign this chop. Esc cancels.")
+
+    def show_key_sample_menu(self, event, midi):
+        menu = tk.Menu(event.widget, tearoff=False)
+        menu.add_command(label=f"Clear sample from {note_name(midi)}",
+                         command=lambda: self.clear_key_sample(midi))
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
+        return "break"
+
+    def clear_key_sample(self, midi):
+        self.key_samples.pop(midi, None)
+        self.key_samples_changed()
+        self.status.set(f"Cleared sample from {note_name(midi)}.")
+
+    def key_samples_changed(self):
+        if self.play_mode.get() == "Note":
+            self.arp_order = [note for note in self.arp_order if note in self.key_samples]
+        self._live_wet_cache.clear()
+        self.update_arp_controls()
         self.redraw_keyboard()
 
     def keyboard_choice_changed(self):
@@ -660,8 +754,10 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin):
         self.update_arp_controls()
         if choice == "Single note":
             self.play_mode.set("Note")
+            self.current_notes = [self.current_note]
         elif choice == "Custom chord":
             self.play_mode.set("Custom chord")
+            self.current_notes = sorted(self.custom_notes) or [self.current_note]
         else:
             shape = choice.removeprefix("Chord — ")
             if shape not in CHORDS:
@@ -676,7 +772,7 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin):
             return set(self.shape_notes)
         if self.play_mode.get() == "Custom chord":
             return set(self.custom_notes)
-        return {self.current_note}
+        return set(self.key_samples) or {self.current_note}
 
     def arp_positions(self, midi):
         positions = [str(index + 1) for index, note in enumerate(self.arp_order)
@@ -691,15 +787,33 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin):
         self.arp_order_button.configure(
             state=state, text="Done ordering" if self.arp_capture else "Set note order")
         self.arp_play_button.configure(state=state)
+        if enabled:
+            if not self.arp_fit_button.winfo_manager():
+                self.arp_fit_button.pack(side="left", before=self.arp_order_label, padx=(0, 8))
+            self.arp_fit_button.configure(state="normal" if self.arp_order else "disabled")
+        else:
+            self.arp_fit_button.pack_forget()
         label = " → ".join(note_name(note) for note in self.arp_order) or "—"
         self.arp_order_text.set(f"Order: {label}")
+
+    def fit_arpeggio_to_length(self):
+        if not self.arpeggiator.get():
+            return
+        try:
+            seconds = parse_length(self.duration.get())
+            bpm = arp_bpm_for_length(len(self.arp_order), self.arp_division.get(), seconds)
+        except ValueError as error:
+            self.status.set(str(error))
+            return
+        self.arp_bpm.set(f"{bpm:.15g}")
+        self.status.set(f"One arpeggio pass fits {seconds:g} seconds at {bpm:.3f} BPM.")
 
     def arpeggiator_changed(self):
         if not self.arpeggiator.get():
             self.arp_capture = False
             self.status.set("Arpeggiator off.")
         else:
-            self.status.set("Choose a chord, then set its note order.")
+            self.status.set("Choose a chord or assign key samples, then set the note order.")
         self._live_wet_cache.clear()
         self.update_arp_controls()
         self.redraw_keyboard()
@@ -743,14 +857,16 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin):
         if self.play_mode.get() == "Custom chord" and not self.custom_notes:
             self.status.set("Choose custom chord notes first, then set their playback order.")
             return
-        if self.play_mode.get() == "Note" or len(available) < 2:
-            self.status.set("Choose a chord or custom chord before setting an arpeggio order.")
+        samples_only = self.play_mode.get() == "Note"
+        if (samples_only and not self.key_samples) or (not samples_only and len(available) < 2):
+            self.status.set("Choose a chord or assign key samples before setting an arpeggio order.")
             return
         self.arp_order.clear()
         self.arp_capture = True
         self.update_arp_controls()
         self.redraw_keyboard()
-        self.status.set("Click highlighted chord keys in the order they should play; repeats are allowed.")
+        self.status.set("Click assigned sample keys in playback order; repeats are allowed." if samples_only else
+                        "Click highlighted chord keys in playback order; repeats are allowed.")
 
     def play_arpeggio(self):
         if not self.arpeggiator.get() or not self.arp_order:
@@ -788,11 +904,21 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin):
         self.status.set("Custom chord cleared. Click any notes you want.")
 
     def trigger_key(self, midi):
+        if self.pending_chop is not None:
+            chop = self.pending_chop
+            self.key_samples[midi] = chop
+            self.pending_chop = None
+            self.key_samples_changed()
+            self.status.set(f"Assigned chop to {note_name(midi)} at {chop.semitones:+.1f} semitones.")
+            return
         mode = self.play_mode.get()
         self.current_note = midi
         if self.arp_capture:
             if midi not in self.chord_notes():
-                self.status.set("That key is not part of the selected chord.")
+                self.status.set("Choose an assigned sample key or a note in the selected chord.")
+                return
+            if len(self.arp_order) >= 64:
+                self.status.set("The arpeggio already has 64 steps.")
                 return
             self.arp_order.append(midi)
             self.update_arp_controls()
@@ -861,6 +987,10 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin):
             f"({self.range_shift:+d} semitone offset).")
 
     def key_press(self, event):
+        if event.keysym == "Escape" and self.pending_chop is not None:
+            self.pending_chop = None
+            self.status.set("Chop assignment canceled.")
+            return "break"
         if isinstance(event.widget, (tk.Entry, tk.Spinbox, ttk.Combobox)):
             return
         key = event.keysym.lower()
@@ -887,7 +1017,8 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin):
             self.end = min(1.0, max(requested_end, self.start + .005))
             self.sync_trim_knobs()
             with self._stream_lock:
-                self._stream_position = 0
+                if not self._stream_waveform:
+                    self._stream_position = 0
         # Move visual guides synchronously with the knob. Audio follows through
         # the quick/exact render pipeline below.
         self.wave.draw()
@@ -1030,7 +1161,7 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin):
             self.status.set(f"{name} restored to its default control.")
             return
         effect, parameter, default = target
-        spec = parameter_control_spec(parameter, default)
+        spec = parameter_control_spec(parameter, default, EFFECT_DISPATCH[effect["type"]])
         current = effect.get("params", {}).get(parameter, default)
         if spec["kind"] == "knob":
             low, high = spec["low"], spec["high"]
@@ -1086,7 +1217,22 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin):
                 pass
             self._wave_exact_after = None
 
+    def finish_length_edit(self, _event):
+        try:
+            length = saved_length(self.duration.get())
+        except ValueError as error:
+            self.status.set(str(error))
+        else:
+            self.duration.set(length)
+            self.keyboard_frame.focus_set()
+        return "break"
+
     def _start_waveform_render(self, exact=False):
+        try:
+            parse_length(self.duration.get())
+        except ValueError:
+            self._wave_after = self._wave_exact_after = None
+            return
         if exact:
             self._wave_exact_after = None
         else:
@@ -1124,40 +1270,63 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin):
         self.knobs["End"].set(self.end * 100)
 
     def load_sample(self):
-        initial = IMPORTS if os.path.isdir(IMPORTS) else os.path.expanduser("~")
-        path = filedialog.askopenfilename(initialdir=initial, title="Load a sample",
-                                          filetypes=(("Audio", "*.wav *.flac *.ogg *.aif *.aiff"),
-                                                     ("All files", "*")))
+        home = os.path.expanduser("~")
+        initial = next(folder for folder in (self.sample_folder, IMPORTS, home, ".")
+                       if folder and os.path.isdir(folder))
+        path = pick_sample(self.root, initial, (("Imports", IMPORTS), ("Exports", EXPORTS),
+                           ("Projects", os.path.join(home, "projects")), ("Home", home)))
         if not path:
             return
         try:
-            data, sr = sf.read(path, always_2d=True, dtype="float64")
-            if len(data) > sr * 120:
-                raise ValueError("Samples are limited to 2 minutes")
-            self.sample, self.sample_rate, self.sample_path = data, sr, path
-            self.preview_data = data
-            self.patch = {
-                "genre": "sample",
-                "oscillators": [sample_oscillator(path)],
-                "effects": [],
-                "envelope": {},
-                "lfos": {},
-            }
-            self.mode.set("sample")
-            self.start, self.end = 0, 1
-            self.sync_trim_knobs()
-            self.source_label.configure(text=f"Sample: {os.path.basename(path)}  •  {len(data)/sr:.2f}s  •  {sr} Hz")
-            self.refresh_oscillator_list()
-            self.wave.draw()
-            self.status.set("Sample loaded. Play the keyboard or shape it with the knobs.")
-            self.schedule_waveform()
+            self.load_sample_file(path)
         except Exception as exc:
             messagebox.showerror("Could not load sample", str(exc))
 
+    def load_sample_file(self, path):
+        path = os.fspath(path)
+        data, sr = sf.read(path, always_2d=True, dtype="float64")
+        if not len(data):
+            raise ValueError("The sample has no audio")
+        if len(data) > sr * 120:
+            raise ValueError("Samples are limited to 2 minutes")
+        self.stop_audio()
+        self.sample, self.sample_rate, self.sample_path = data, sr, path
+        self.sample_folder = os.path.dirname(path)
+        self.preview_data = data
+        self.patch = {
+            "genre": "sample",
+            "oscillators": [sample_oscillator(path)],
+            "effects": [],
+            "envelope": {},
+            "lfos": {},
+        }
+        self.mode.set("sample")
+        self.start, self.end = 0, 1
+        self.sync_trim_knobs()
+        self.source_label.configure(text=f"Sample: {os.path.basename(path)}  •  {len(data)/sr:.2f}s  •  {sr} Hz")
+        self.refresh_oscillator_list()
+        self.wave.draw()
+        self.status.set("Sample loaded. Play the keyboard or shape it with the knobs.")
+        self.schedule_waveform()
+
     def new_sound(self):
         try:
-            self.patch = self.randomizer.generate_patch(genre=self.genre.get())
+            genre = self.genre.get()
+            if genre == INIT_PRESET:
+                self.stop_audio()
+                self.patch = {
+                    "genre": INIT_PRESET,
+                    "oscillators": [default_oscillator("sine")],
+                    "effects": [],
+                }
+            else:
+                self.patch = self.randomizer.generate_patch(genre=genre)
             self.clear_macro_assignments()
+            if genre == INIT_PRESET:
+                for name in self.knobs:
+                    self._restore_main_knob(name)
+                self.arpeggiator.set(False)
+                self.arpeggiator_changed()
             self.effects = []
             for fx in self.patch.get("effects", []):
                 item = {"type": fx["type"], "params": dict(fx.get("params", {})), "enabled": True}
@@ -1180,7 +1349,8 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin):
                 "patch": copy.deepcopy(self.patch),
                 "effects": copy.deepcopy(self.effects),
             }
-            self.status.set("New sound made. Click a keyboard key; choose a genre for another sound.")
+            self.status.set("Init loaded. Play a key to hear the sine wave." if genre == INIT_PRESET else
+                            "New sound made. Click a keyboard key; choose a genre for another sound.")
             threading.Thread(target=self._update_synth_preview, daemon=True).start()
         except Exception as exc:
             messagebox.showerror("FigLib error", str(exc))
@@ -1354,7 +1524,12 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin):
                 self._macro_after = self.root.after(55, self._start_macro_rebuild)
 
     def _process_live_macros(self, source, cancel=None):
-        audio = np.array(source, copy=True)
+        full = parse_length(self.duration.get()) is None
+        dtype = np.float32 if full else None
+        audio = np.array(source, copy=True, dtype=dtype)
+        tail_end = len(source) + MAX_TAIL_SECONDS * RATE
+        if full and audio.ndim == 1:
+            audio = np.column_stack((audio, audio))
         for effect in self.effects:
             if cancel is not None and cancel():
                 return None
@@ -1364,22 +1539,25 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin):
             if not func:
                 continue
             params = dict(effect.get("params", {}))
-            params["sample_rate"] = RATE
-            signature = inspect.signature(func)
-            if not any(p.kind == p.VAR_KEYWORD for p in signature.parameters.values()):
-                params = {k: v for k, v in params.items() if k in signature.parameters}
-            processed = func(audio, **params)
+            processed = (ring_out_effect(audio, effect["type"], params, RATE,
+                                         remaining=max(0, tail_end - len(audio))) if full else None)
+            if processed is None:
+                params["sample_rate"] = RATE
+                signature = inspect.signature(func)
+                if not any(p.kind == p.VAR_KEYWORD for p in signature.parameters.values()):
+                    params = {k: v for k, v in params.items() if k in signature.parameters}
+                processed = func(audio, **params)
             if processed is not None:
-                audio = processed
+                audio = np.asarray(processed, dtype=dtype)
             if cancel is not None and cancel():
                 return None
-        audio = np.nan_to_num(audio)
+        audio = np.nan_to_num(audio, copy=False)
         if audio.ndim == 1:
             audio = np.column_stack((audio, audio))
         peak = float(np.max(np.abs(audio))) if len(audio) else 0.0
         if peak > .99:
             audio *= .99 / peak
-        return audio
+        return trim_ringout(audio, len(source)) if full and len(audio) > len(source) else audio
 
     @staticmethod
     def _fast_delay(audio, params):
@@ -1430,7 +1608,12 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin):
 
     def _process_realtime_effects(self, source):
         """Low-latency path for only the enabled effects in the rack."""
-        audio = np.array(source, copy=True)
+        full = parse_length(self.duration.get()) is None
+        dtype = np.float32 if full else None
+        audio = np.array(source, copy=True, dtype=dtype)
+        tail_end = len(source) + MAX_TAIL_SECONDS * RATE
+        if full and audio.ndim == 1:
+            audio = np.column_stack((audio, audio))
         filter_like = {"303", "juno_hpf", "moog", "ms20", "prophet", "sem", "wasp"}
         reverb_like = {"ams_reverb", "emt_plate", "lexicon", "reverb", "spring"}
         compressor_like = {"compressor", "fairchild", "ssl", "dbx160", "la2a", "1176"}
@@ -1439,6 +1622,11 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin):
                 continue
             name = effect["type"]
             params = dict(effect.get("params", {}))
+            ringout = (ring_out_effect(audio, name, params, RATE,
+                                       remaining=max(0, tail_end - len(audio)), realtime=True) if full else None)
+            if ringout is not None:
+                audio = np.asarray(ringout, dtype=dtype)
+                continue
             if name in filter_like:
                 cutoff = float(params.get("cutoff", 1200.0))
                 resonance = float(params.get("resonance", .5))
@@ -1512,20 +1700,26 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin):
                     params = {key: value for key, value in params.items() if key in signature.parameters}
                 processed = func(audio, **params)
                 if processed is not None:
-                    audio = processed
-        audio = np.nan_to_num(audio)
+                    audio = np.asarray(processed, dtype=dtype)
+        audio = np.nan_to_num(audio, copy=False)
         if audio.ndim == 1:
             audio = np.column_stack((audio, audio))
         peak = float(np.max(np.abs(audio))) if len(audio) else 0.0
         if peak > .99:
             audio *= .99 / peak
-        return audio
+        return trim_ringout(audio, len(source)) if full and len(audio) > len(source) else audio
 
 
 
 if __name__ == "__main__":
     os.makedirs(IMPORTS, exist_ok=True)
     root = tk.Tk(className="FigLibSampler")
-    App(root)
+    app = App(root)
+    sys.path.insert(0, os.environ.get("TEMPORAMAN_MOBILE_LIB", "/usr/local/share/temporaman"))
+    try:
+        from mobile.figsynth import attach
+        app.mobile = attach(app)
+    except ImportError:
+        pass
     root.mainloop()
 

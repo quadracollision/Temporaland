@@ -4,6 +4,8 @@ Manages Audio Buses and the Render Graph for parallel processing.
 """
 import numpy as np
 from .oscillator import Oscillator
+from .effects.keiko import KEIKO_EFFECTS
+from .effects.pure_data import apply_pure_data
 import inspect
 
 # Effects imports
@@ -19,7 +21,7 @@ from .effects.spectral import apply_ring_mod, apply_freq_shift, apply_stereo_wid
 from .effects.creative import (apply_wavefolder, apply_resonator, apply_lofi,
                                 apply_stutter, apply_sub_bass, apply_gate,
                                 apply_transient_shaper, apply_ensemble,
-                                apply_dc_remove, apply_pitch_shift, apply_sidechain,
+                                apply_dc_remove, apply_pitch_shift, apply_sidechain, apply_keyed_sidechain,
                                 apply_reverse, apply_tape_stop, apply_vinyl,
                                 apply_radio, apply_telephone, apply_underwater,
                                 apply_shimmer, apply_glitch, apply_haas,
@@ -92,6 +94,7 @@ EFFECT_DISPATCH = {
     'dc_remove':    apply_dc_remove,
     'pitch_shift':  apply_pitch_shift,
     'sidechain':    apply_sidechain,
+    'keyed_sidechain': apply_keyed_sidechain,
     'reverse':      apply_reverse,
     'tape_stop':    apply_tape_stop,
     'vinyl':        apply_vinyl,
@@ -153,6 +156,8 @@ EFFECT_DISPATCH = {
     'width_enhance': apply_width_enhance,
     'warmth':       apply_warmth,
     'spatial':      apply_spatial,
+    **KEIKO_EFFECTS,
+    "pure_data": apply_pure_data,
 }
 
 

@@ -80,7 +80,11 @@ INTEGER_BOUNDS = {
 }
 
 
-def parameter_control_spec(name, default):
+def parameter_control_spec(name, default, effect=None):
+    metadata = getattr(effect, "parameter_specs", {}).get(name)
+    if metadata:
+        return {"kind": "knob", "low": metadata["low"], "high": metadata["high"],
+                "integer": metadata["integer"], "scale": "log" if metadata["log"] else "linear"}
     key = name.lower()
     if isinstance(default, bool):
         return {"kind": "bool"}

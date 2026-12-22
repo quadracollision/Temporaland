@@ -1,21 +1,36 @@
 # FigSynth2
 
-This directory contains the complete local FigLib v52 program plus a small
+This directory contains the complete local FigLib54 program plus a small
 instrument front-end used by Temporaman and runnable on its own.
 
 The main screen is intentionally short: make a synth sound or load a sample,
 play it from the on-screen/computer keyboard, shape it with knobs, and save a
 WAV to a location chosen in the standard file dialog. The Effects screen provides a searchable,
-ordered, bypassable rack backed by all 92 entries in FigLib's
+ordered, bypassable rack backed by FigLib's
 `EFFECT_DISPATCH`. FigLib's genre presets, FX recipes, oscillators, routing,
 modulation, CLI, scripting engine, IDE modules, examples, and documentation are
-kept under `figlib52/`.
+available under `figlib54/`. The `figlib52/` path remains available for older
+launchers.
 
 Computer keys use the usual two-row layout: `Z` through `M` and `Q` through `I`.
-The octave selector transposes that keyboard. In Chord shape mode, clicking any
-key places the selected shape at that root. In Custom chord mode, keyboard notes
+The octave selector transposes that keyboard. Open **Chord Library** to browse
+chord families or search by name or symbol. After choosing a shape, click a
+key to place it at that root. In **Custom Chord**, keyboard notes
 toggle into or out of the selection, including notes retained across octave
 changes. The latest auditioned selection is what **Export audio** writes as WAV or MP3.
+Set the arpeggiator's **BPM** and **Step** division to control the timing.
+Enter a positive **Length** and click **Fit to Length** to calculate the BPM
+for one pass of the completed note order at the current step division.
+Type **full** in **Length** to render the full sample slice and include delay
+and reverb tails. Numeric lengths are in seconds, with **0** meaning zero.
+For a sample break, load a sample and set **Start** and **End** around a hit.
+Right-click the waveform, choose **Assign chop to key**, then click a piano key.
+The chop remembers the current **Pitch** setting. Assign the same range at
+different pitches or use different ranges. Right-click an assigned key to clear it. Choose
+**Single note**, enable **Arpeggiator**, and click **Set note order**. Click the
+assigned keys in sequence, repeating keys as needed, then play or export the
+arpeggio. Save the patch to keep the order, source file references, chop
+boundaries, and pitches.
 
 Right-click any knob in **Shape the sample**, choose an enabled effect, then
 choose one of its numeric parameters to assign it. Choose **Default** from the
@@ -42,7 +57,7 @@ coordinator. Reusable behavior lives in the `figsynth/` package:
 Install and run:
 
 ```bash
-python3 -m pip install -r figlib52/requirements.txt
+python3 -m pip install -r figlib54/requirements.txt
 python3 figlib-sampler.py
 ```
 
@@ -55,3 +70,54 @@ Run the headless characterization suite after changing these boundaries:
 ```bash
 python3 -m unittest discover -s tests -v
 ```
+
+## Recording an input
+
+Use **Input…** to select a connected microphone or interface. For browser
+inputs, connect the device in the Temporaman toolbar first. Click **Record In**
+to start and **Stop Rec** to load the take in Sample mode. FigSynth2 stores
+the take as a WAV in Imports so saved sample patches can reopen it.
+
+## Keiko effects
+
+The FigLib rack includes 68 additional Keiko effect models, covering the
+missing and partial DSP matches in the [comparison](../../docs/keiko-figlib52-effects.md).
+They reuse the workstation Keiko algorithms and their original parameter
+ranges. The headless worker starts only when one of these effects renders.
+The installed package uses Java 17 or newer. A source checkout can compile
+the worker with the JDK. The DSP sources and their upstream notices are in
+[keiko_java](figlib52/src/pySynth/effects/keiko_java).
+
+## Pure Data exchange
+
+In **Effects**, select **Pure Data effect** and click **Add**. Choose a Vanilla
+`.pd` file or a ZIP with `main.pd` at the root. A patch can use stereo
+`inlet~` and `outlet~` objects or Keiko-style `adc~ 1 2` and `dac~ 1 2`.
+FigSynth embeds the patch and its bundle in the saved `.fig`. The effect
+renders offline on Linux in a restricted Pd process. The import worker needs
+Pure Data Vanilla, Landlock and libseccomp. Bundles can contain Vanilla
+abstractions and audio data.
+
+**Save patch…** offers FigSynth2 (`.fig`) and Pure Data (`.pd`). The Pure Data option writes an editable patch plus a sibling assets directory.
+Keep them together. The export exposes the source and each enabled effect as
+separate Pd objects, with editable `param` messages for numeric and selector
+controls. It uses the FigLib companion to render the source and individual
+effects with the original DSP. Synth sources regenerate on demand at the
+selected MIDI note. Sample-mode exports include their source audio file.
+The exported audition graph renders one note at a time. The companion
+processes each note or effect as an offline buffer.
+
+Open the patch in Pd, enable DSP, and click **Play** or send a MIDI note.
+To export a saved file from a source checkout:
+
+```sh
+PYTHONPATH=xpra/figlib-sampler/figlib52/src:xpra/figlib-sampler \
+  python3 -m figsynth.pd_export sound.fig sound.pd
+```
+
+The Temporaman installation adds the companion under
+`/usr/local/lib/temporaman/pd`. For a local Linux build, install the Pure
+Data development headers and run `make -C xpra/figlib-sampler/pd`. Put
+`figlib_pd.pd_linux` on Pd’s search path. Set `FIGLIB_SAMPLER_ROOT` to the
+absolute path of `xpra/figlib-sampler` and `FIGLIB_PD_RENDERER` to the
+absolute path of its `pd/figlib-pd-render` launcher before starting Pd.

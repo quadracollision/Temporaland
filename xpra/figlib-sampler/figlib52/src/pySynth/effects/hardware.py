@@ -5,6 +5,7 @@ Each function aims to capture the sonic character of the original unit.
 """
 import numpy as np
 from scipy import signal as sig
+from ._render_fast import render as _fast_render
 
 
 # ══════════════════════════════════════════════════════════════
@@ -21,6 +22,9 @@ def apply_moog_ladder(audio, cutoff=1000.0, resonance=0.7,
     resonance: Resonance amount (0.0..1.0, 1.0 = self-oscillation).
     drive:     Input saturation amount (0.0..1.0).
     """
+    accelerated = _fast_render("fig_ladder", audio, cutoff, resonance, drive, sample_rate)
+    if accelerated is not None:
+        return accelerated
     n = len(audio)
     # Oversampling factor (2x) to reduce aliasing near Nyquist
     fc = cutoff / sample_rate
@@ -79,6 +83,9 @@ def apply_303_filter(audio, cutoff=800.0, resonance=0.8, env_mod=0.5,
     accent:    Accent level (sharper envelope, higher gain).
     decay:     Filter envelope decay time in seconds.
     """
+    accelerated = _fast_render("fig_303", audio, cutoff, resonance, env_mod, accent, decay, sample_rate)
+    if accelerated is not None:
+        return accelerated
     n = len(audio)
 
     # Build a simple decay envelope to modulate cutoff

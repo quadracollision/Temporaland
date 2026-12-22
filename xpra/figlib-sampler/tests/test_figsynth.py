@@ -48,8 +48,48 @@ class FigSynthRefactorTests(unittest.TestCase):
         cls.app_module = load_entrypoint()
 
     def test_complete_effect_catalog_is_available(self):
-        self.assertEqual(len(self.app_module.EFFECT_DISPATCH), 92)
+        self.assertEqual(len(self.app_module.EFFECT_DISPATCH), 162)
         self.assertIn("eq12", self.app_module.EFFECT_DISPATCH)
+        self.assertIn("keyed_sidechain", self.app_module.EFFECT_DISPATCH)
+
+    def test_save_patch_uses_the_file_type_for_an_extensionless_name(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import tkinter as tk
+        from figsynth.patches import PatchLogicMixin, read_patch
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = tk.Tcl()
+            document = {"format": "FigSynth2 patch", "version": 1, "mode": "synth",
+                        "synth": {"oscillators": []}, "effects": []}
+            app = SimpleNamespace(root=root, status=tk.StringVar(master=root),
+                                  patch_document=lambda: document)
+            for format_name, suffix in (("FigSynth2 patch", ".fig"), ("Pure Data patch", ".pd")):
+                def choose(**kwargs):
+                    kwargs["typevariable"].set(format_name)
+                    return os.path.join(directory, "sound")
+                with patch("figsynth.patches.filedialog.asksaveasfilename", side_effect=choose):
+                    PatchLogicMixin.save_patch(app)
+                self.assertTrue(Path(directory, "sound" + suffix).is_file())
+            self.assertEqual(read_patch(Path(directory, "sound.fig")), document)
+
+    def test_recording_finalizes_whole_pcm_frames_as_a_wav(self):
+        from figsynth.recording import InputTake
+        import io
+        import struct
+        import wave
+
+        with tempfile.TemporaryDirectory() as directory:
+            raw = Path(directory, ".capture.pcm")
+            raw.write_bytes(struct.pack("<hhhh", 42, 123, -50, 0) + b"tail"[:3])
+            take = InputTake(None, raw, io.BytesIO())
+            saved = take.save()
+            take.discard()
+            self.assertTrue(saved.name.startswith("FigSynth-"))
+            self.assertEqual(list(Path(directory).iterdir()), [saved])
+            with wave.open(str(saved)) as audio:
+                self.assertEqual((audio.getnchannels(), audio.getframerate(), audio.getnframes()), (2, 48000, 2))
+                self.assertEqual(audio.readframes(2), struct.pack("<hhhh", 42, 123, -50, 0))
 
     def test_twelve_band_eq_is_flat_by_default_and_changes_audio(self):
         from figsynth.parameters import numeric_defaults, parameter_control_spec
@@ -82,7 +122,13 @@ class FigSynthRefactorTests(unittest.TestCase):
         self.assertEqual(self.app_module.notes_label([60, 64, 67]), "C4 + E4 + G4")
         self.assertEqual(self.app_module.NOTE_NAMES[0], "C")
         self.assertEqual(self.app_module.CHORDS["Major 13"], (0, 4, 7, 11, 14, 21))
-        self.assertEqual(len(self.app_module.CHORDS), 31)
+        from figsynth.music import CHORD_GROUPS
+
+        shapes = [name for group in CHORD_GROUPS.values() for name, _, _ in group]
+        self.assertEqual(len(shapes), len(set(shapes)))
+        self.assertEqual(self.app_module.CHORDS["Minor 6/9"], (0, 3, 7, 9, 14))
+        self.assertEqual(self.app_module.CHORDS["Dominant 7 sharp 9"], (0, 4, 7, 10, 15))
+        self.assertEqual(self.app_module.CHORDS["13 sus 4"], (0, 5, 7, 10, 14, 21))
 
     def test_parameter_mapping_round_trips(self):
         for limits in ((0.0, 1.0, "linear"), (20.0, 20000.0, "log")):
@@ -218,6 +264,10 @@ class FigSynthRefactorTests(unittest.TestCase):
         self.assertEqual(audio.shape, (rate // 10, 2))
         self.assertTrue(np.isfinite(audio).all())
         self.assertLessEqual(float(np.max(np.abs(audio))), 1.0)
+        state["duration"] = "full"
+        self.assertEqual(self.app_module.App._render_sound_state(state, 60).shape, (7056, 2))
+        self.assertEqual(self.app_module.App._render_sound_state(state, 72).shape, (3528, 2))
+        self.assertEqual(self.app_module.App._render_sound_state(state, 48).shape, (14112, 2))
 
     def test_default_triangle_synth_renders(self):
         state = {
@@ -261,21 +311,104 @@ class FigSynthRefactorTests(unittest.TestCase):
 
     def test_arpeggiator_renders_notes_in_the_selected_order(self):
         class Value:
+            def __init__(self, value):
+                self.value = value
+
             def get(self):
-                return .2
+                return self.value
 
         class Playback:
-            arp_step = Value()
+            arp_bpm = Value(150)
+            arp_division = Value("1/8")
+            key_samples = {}
 
             @staticmethod
             def render(notes, preview=False, live=False, duration=None):
-                frames = int(round(duration * 10))
+                frames = int(duration * 44100)
                 return np.full((frames, 2), notes[0], dtype=np.float64)
 
         audio = self.app_module.AudioLogicMixin._render_playback(
             Playback(), [67, 60, 64, 67], arpeggiate=True)
-        self.assertEqual(audio.shape, (8, 2))
-        self.assertEqual(audio[:, 0].tolist(), [67, 67, 60, 60, 64, 64, 67, 67])
+        self.assertEqual(audio.shape, (35280, 2))
+        self.assertEqual(audio[::8820, 0].tolist(), [67, 60, 64, 67])
+
+    def test_key_samples_arpeggiate_at_original_pitch_on_the_bpm_grid(self):
+        from types import SimpleNamespace
+
+        with tempfile.TemporaryDirectory() as directory:
+            kick = str(Path(directory) / "kick.wav")
+            snare = str(Path(directory) / "snare.wav")
+            sf.write(kick, np.full(48, .25), 48000)
+            sf.write(snare, np.full(32, -.5), 32000)
+            playback = SimpleNamespace(
+                arp_bpm=SimpleNamespace(get=lambda: 123),
+                arp_division=SimpleNamespace(get=lambda: "1/16"),
+                key_samples={60: kick, 72: snare},
+                knobs={"Volume": SimpleNamespace(get=lambda: 1)},
+            )
+            audio = self.app_module.AudioLogicMixin._render_playback(playback, [72, 60, 72], True)
+            step_frames = self.app_module.RATE * 15 / 123
+            self.assertEqual(audio.shape, (round(3 * step_frames), 2))
+            for index, level in enumerate((-.5, .25, -.5)):
+                start = round(index * step_frames)
+                np.testing.assert_allclose(audio[start:start + 44], level)
+                self.assertFalse(np.any(audio[start + 45:round((index + 1) * step_frames)]))
+
+    def test_legacy_arpeggio_steps_convert_to_bpm_without_changing_timing(self):
+        from figsynth.music import arp_step_seconds, saved_arp_timing
+
+        for step in (.05, .17, .25, 2):
+            self.assertAlmostEqual(arp_step_seconds(*saved_arp_timing({"arp_step": step})), step)
+        timing = saved_arp_timing({"arp_bpm": 120, "arp_division": "1/16", "arp_step": .5})
+        self.assertEqual(arp_step_seconds(*timing), .125)
+        self.assertEqual(arp_step_seconds(120, "1/8T"), 1 / 6)
+
+    def test_fit_arpeggio_to_length_calculates_a_sample_accurate_step_duration(self):
+        from figsynth.music import arp_bpm_for_length, arp_step_seconds
+
+        self.assertEqual(arp_bpm_for_length(19, "1/8", 2), 285)
+        bpm = arp_bpm_for_length(13, "1/16T", 2.73)
+        frames = round(13 * arp_step_seconds(bpm, "1/16T") * self.app_module.RATE)
+        self.assertEqual(frames, round(2.73 * self.app_module.RATE))
+        for steps, seconds in ((0, 2), (19, None), (19, 0), (19, .01)):
+            with self.assertRaises(ValueError):
+                arp_bpm_for_length(steps, "1/8", seconds)
+
+    def test_chops_from_one_sample_keep_their_bounds_after_patch_round_trip(self):
+        from figsynth.key_samples import SampleChop, render_key_sample, saved_key_samples, serialize_key_samples
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "break.wav")
+            sf.write(path, [0, .25, .25, -.5, -.5, 0], 44100)
+            samples = {60: SampleChop(path, 1, 3), 62: SampleChop(path, 3, 5), 64: path,
+                       72: SampleChop(path, 1, 3, 12)}
+            restored = saved_key_samples({"key_samples": serialize_key_samples(samples)})
+            self.assertEqual(restored, samples)
+            np.testing.assert_allclose(render_key_sample(restored[60], 4, 44100)[:, 0], [.25, .25, 0, 0])
+            np.testing.assert_allclose(render_key_sample(restored[62], 4, 44100)[:, 0], [-.5, -.5, 0, 0])
+            np.testing.assert_allclose(render_key_sample(restored[64], 4, 44100)[:, 0], [0, .25, .25, -.5])
+            np.testing.assert_allclose(render_key_sample(restored[72], 4, 44100)[:, 0], [.25, 0, 0, 0])
+
+    def test_assigned_chop_only_overrides_direct_key_when_arpeggiator_is_on(self):
+        from types import SimpleNamespace
+        from figsynth.key_samples import SampleChop
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = str(Path(directory) / "sample.wav")
+            sf.write(path, [.25, .25, -.5, -.5], 44100)
+            pitched = np.full((3, 2), .25)
+            enabled = False
+            playback = SimpleNamespace(
+                key_samples={67: SampleChop(path, 2, 4)},
+                arpeggiator=SimpleNamespace(get=lambda: enabled),
+                duration=SimpleNamespace(get=lambda: 1),
+                knobs={"Volume": SimpleNamespace(get=lambda: 1)},
+                render=lambda notes, **_: pitched if notes == [67] else None,
+            )
+            render = self.app_module.AudioLogicMixin._render_playback
+            self.assertIs(render(playback, [67]), pitched)
+            enabled = True
+            np.testing.assert_allclose(render(playback, [67]), np.full((2, 2), -.5))
 
     def test_arpeggio_export_uses_the_selected_loop_count(self):
         source = np.arange(12, dtype=np.float64).reshape(6, 2)
@@ -283,6 +416,26 @@ class FigSynthRefactorTests(unittest.TestCase):
         self.assertEqual(audio.shape, (18, 2))
         np.testing.assert_array_equal(audio[:6], source)
         np.testing.assert_array_equal(audio[6:12], source)
+
+    def test_full_length_preserves_delayed_echoes_after_the_dry_audio(self):
+        from types import SimpleNamespace
+        from figsynth.effect_tail import ring_out_effect, trim_ringout
+
+        rate = self.app_module.RATE
+        source = np.zeros((2 * rate, 2))
+        source[0, 0] = .5
+        duration = SimpleNamespace(get=lambda: "full")
+        effect = {"type": "delay", "params": {"time": 2.5, "feedback": .5, "mix": .4, "ping_pong": True}}
+        app = SimpleNamespace(duration=duration, effects=[effect])
+        for process in (self.app_module.App._process_realtime_effects, self.app_module.App._process_live_macros):
+            audio = process(app, source)
+            self.assertGreater(len(audio), 5 * rate)
+            self.assertAlmostEqual(audio[int(2.5 * rate), 1], .2)
+            self.assertAlmostEqual(audio[5 * rate, 0], .1)
+            self.assertAlmostEqual(audio[0, 0], .3)
+        reverb = ring_out_effect(source[-2000:], "reverb", {"decay": 0, "mix": 0}, rate)
+        self.assertEqual(len(reverb), 2000)
+        self.assertEqual(len(trim_ringout(np.zeros((5000, 2)), 1000)), 1000)
 
     def test_playback_stream_repeats_until_looping_is_stopped(self):
         class Input:
@@ -314,6 +467,7 @@ class FigSynthRefactorTests(unittest.TestCase):
         playback._stream_token = 1
         playback._stream_buffer = np.ones((2, 2), dtype=np.float64) * .1
         playback._stream_position = 0
+        playback._stream_waveform = False
         playback._stream_repeats_remaining = 0
         process = Process(playback)
         playback._stream_process = process

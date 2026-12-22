@@ -1,14 +1,17 @@
 """Rendering, realtime playback, and file export behavior for FigSynth2."""
 
 import copy
+import fcntl
 import inspect
 import math
 import os
+from pathlib import Path
 import subprocess
 import tempfile
 import threading
 import time
-from tkinter import filedialog, messagebox
+from tkinter import messagebox
+from . import file_picker as filedialog
 
 import numpy as np
 import soundfile as sf
@@ -16,11 +19,28 @@ from pySynth.modulation import Envelope
 from pySynth.routing import EFFECT_DISPATCH
 from pySynth.synth import FiggyGenSynth
 
-from .music import note_name, notes_label
+from .key_samples import SampleChop, render_key_sample, render_sample_voice
+from .length import parse_length
+from .music import arp_step_seconds, note_name, notes_label
+from .tape_export import TapeExportDialog
 
 RATE = 44100
 EXPORTS = os.environ.get("TEMPORAMAN_EXPORTS", "/srv/audacity-studio/exports")
 PULSE_SINK = os.environ.get("PULSE_SINK", "studio")
+PLAYBACK_LATENCY_MS = 25
+WET_CACHE_BYTES = 16 * 1024 * 1024
+
+
+def tape_is_open():
+    root = Path(os.environ.get("TEMPORATAPE_HOME", Path.home() / ".local/share/temporatape"))
+    try:
+        with (root / "editor.lock").open("rb") as lock:
+            fcntl.flock(lock, fcntl.LOCK_SH | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    except OSError:
+        pass
+    return False
 
 
 class AudioLogicMixin:
@@ -33,21 +53,18 @@ class AudioLogicMixin:
         source = self.sample[lo:max(lo + 1, hi)]
         semitones = midi - 60 + self.knobs["Pitch"].get()
         ratio = 2 ** (semitones / 12.0) * self.sample_rate / RATE
-        wanted = max(1, int((float(self.duration.get()) if duration is None else duration) * RATE))
-        positions = np.arange(wanted, dtype=np.float64) * ratio
-        if self.loop.get():
-            positions %= max(1, len(source) - 1)
-        valid = positions < len(source) - 1
-        output = np.zeros((wanted, source.shape[1]), dtype=np.float64)
-        p = positions[valid]
-        left = p.astype(np.int64)
-        frac = (p - left)[:, None]
-        output[valid] = source[left] * (1 - frac) + source[np.minimum(left + 1, len(source) - 1)] * frac
-        return output
+        duration = parse_length(self.duration.get()) if duration is None else duration
+        return render_sample_voice(source, ratio, RATE, duration, self.loop.get())
 
     def _sampler_audio(self, notes, duration=None):
-        voices = [self._sampler_voice(note, duration) for note in notes]
-        return sum(voices) / math.sqrt(len(voices))
+        mixed = None
+        for note in sorted(notes):
+            voice = self._sampler_voice(note, duration)
+            if mixed is None:
+                mixed = voice
+            else:
+                mixed[:len(voice)] += voice
+        return mixed / math.sqrt(len(notes))
 
     def _synth_audio(self, notes, duration=None):
         if not self.patch:
@@ -62,14 +79,18 @@ class AudioLogicMixin:
                                   release=self.knobs["Release"].get())
         transpose = self.knobs["Pitch"].get()
         frequencies = [440 * 2 ** ((note + transpose - 69) / 12) for note in notes]
-        render_duration = float(self.duration.get()) if duration is None else duration
+        render_duration = parse_length(self.duration.get()) if duration is None else duration
+        render_duration = 2.0 if render_duration is None else render_duration
+        if not render_duration:
+            return np.zeros((0, 2))
         return synth.render(render_duration, frequencies)
 
     def _cached_synth_audio(self, notes):
         source = self.live_effect_source if self.live_effect_source is not None else self.live_source
         if source is None or not len(source):
             return self._synth_audio(notes, .25)
-        wanted = max(1, int(float(self.duration.get()) * RATE))
+        length = parse_length(self.duration.get())
+        wanted = int((2.0 if length is None else length) * RATE)
         voices = []
         loop_start = min(self.live_loop_start, max(0, len(source) - 2))
         loop_span = max(1, len(source) - loop_start)
@@ -89,7 +110,8 @@ class AudioLogicMixin:
         notes = [notes] if np.isscalar(notes) else list(notes)
         preview_duration = duration
         if preview_duration is None and preview and not live:
-            preview_duration = min(.25, max(.05, float(self.duration.get())))
+            configured = parse_length(self.duration.get())
+            preview_duration = .25 if configured is None else min(.25, configured)
         if self.mode.get() == "sample":
             audio = self._sampler_audio(notes, preview_duration)
         elif live:
@@ -98,6 +120,8 @@ class AudioLogicMixin:
             audio = self._synth_audio(notes, preview_duration)
         if audio.ndim == 1:
             audio = np.column_stack((audio, audio))
+        if not len(audio):
+            return audio
         if self.mode.get() == "synth" and (self.start > 0.0 or self.end < 1.0):
             lo = max(0, min(len(audio) - 1, int(self.start * len(audio))))
             hi = max(lo + 1, min(len(audio), int(self.end * len(audio))))
@@ -148,15 +172,52 @@ class AudioLogicMixin:
             audio *= .99 / peak
         return np.clip(audio, -1, 1)
 
-    def _render_playback(self, notes, arpeggiate=False):
+    def _render_playback(self, notes, arpeggiate=False, *, waveform=None, duration=None, bpm=None):
+        def mark(sample, offset, frames):
+            if waveform is None:
+                return
+            source_path, source_frames, source_rate, regions = waveform
+            path = sample.path if isinstance(sample, SampleChop) else sample
+            if path != source_path:
+                return
+            first, end = (sample.first, sample.end) if isinstance(sample, SampleChop) else (0, source_frames)
+            ratio = source_rate / RATE * (sample.pitch_ratio() if isinstance(sample, SampleChop) else 1.0)
+            audible = min(frames, math.ceil((end - first) / ratio))
+            regions.append((offset, offset + audible, first / source_frames, end / source_frames,
+                            ratio / source_frames))
+
+        paths = self.key_samples.copy()
         if not arpeggiate:
-            return self.render(notes, preview=True, live=True)
-        step = max(.05, min(2.0, float(self.arp_step.get())))
-        rendered = [self.render([note], preview=True, live=True, duration=step)
-                    for note in notes]
-        if not rendered:
+            if len(notes) == 1 and self.arpeggiator.get() and notes[0] in paths:
+                duration = parse_length(self.duration.get()) if duration is None else duration
+                frames = int(duration * RATE) if duration is not None else None
+                sample = paths[notes[0]]
+                audio = render_key_sample(sample, frames, RATE, pad=False)
+                mark(sample, 0, len(audio))
+                return audio * self.knobs["Volume"].get()
+            return self.render(notes, preview=True, live=True, duration=duration)
+        if not notes:
             raise ValueError("Set an arpeggio note order first")
-        return np.concatenate(rendered, axis=0)
+        step = arp_step_seconds(self.arp_bpm.get() if bpm is None else bpm, self.arp_division.get())
+        output = np.zeros((round(len(notes) * step * RATE), 2), dtype=np.float64)
+        samples = {}
+        start = 0
+        for index, note in enumerate(notes, start=1):
+            end = round(index * step * RATE)
+            frames = end - start
+            path = paths.get(note)
+            if path:
+                key = (path, frames)
+                if key not in samples:
+                    samples[key] = render_key_sample(path, frames, RATE) * self.knobs["Volume"].get()
+                audio = samples[key]
+                mark(path, start, frames)
+            else:
+                audio = self.render([note], preview=True, live=True, duration=(frames + .25) / RATE)
+            count = min(len(audio), frames)
+            output[start:start + count] = audio[:count]
+            start = end
+        return output
 
     @staticmethod
     def _repeat_count(audio, count):
@@ -164,6 +225,15 @@ class AudioLogicMixin:
         return np.tile(audio, (count, 1)) if len(audio) else audio
 
     def play(self, notes, arpeggiate=False):
+        try:
+            length = parse_length(self.duration.get())
+        except ValueError as error:
+            self.status.set(str(error))
+            return
+        if length == 0 and not arpeggiate:
+            self.stop_audio()
+            self.status.set("Length is 0 seconds.")
+            return
         notes = [int(notes)] if np.isscalar(notes) else [int(n) for n in notes]
         self.current_note = notes[0]
         if not arpeggiate:
@@ -171,32 +241,48 @@ class AudioLogicMixin:
         label = notes_label(notes)
         cache_key = self._live_playback_key(notes, arpeggiate)
         self.status.set(f"Playing {'arpeggio ' if arpeggiate else ''}{label}…")
+        self._play_request += 1
         threading.Thread(target=self._play_worker,
-                         args=(notes, cache_key, arpeggiate), daemon=True).start()
+                         args=(notes, cache_key, arpeggiate, self._play_request), daemon=True).start()
 
     def _live_playback_key(self, notes, arpeggiate=False):
         return (
             tuple(notes), self.mode.get(), id(self.sample), self.sample_path,
-            self.sample_rate, self.start, self.end, float(self.duration.get()),
+            self.sample_rate, self.start, self.end, parse_length(self.duration.get()),
             bool(self.loop.get()), self.lfo_target.get(),
-            bool(arpeggiate), float(self.arp_step.get()) if arpeggiate else None,
+            arp_step_seconds(self.arp_bpm.get(), self.arp_division.get()) if arpeggiate else None,
+            (tuple(self.key_samples.get(note) for note in notes)
+             if arpeggiate or (len(notes) == 1 and self.arpeggiator.get()) else ()),
             tuple((name, knob.get()) for name, knob in self.knobs.items()),
             repr(self.patch), repr(self.effects),
         )
 
-    def _play_worker(self, notes, cache_key, arpeggiate=False):
+    def _play_worker(self, notes, cache_key, arpeggiate, request):
+        with self._play_lock:
+            if request == self._play_request:
+                self._render_and_play(notes, cache_key, arpeggiate, request)
+
+    def _render_and_play(self, notes, cache_key, arpeggiate, request):
         try:
-            dry = self._render_playback(notes, arpeggiate)
+            source = self.sample if self.mode.get() == "sample" else None
+            regions = []
+            waveform = ((self.sample_path, len(source), self.sample_rate, regions)
+                        if source is not None and len(source) else None)
+            dry = self._render_playback(notes, arpeggiate, waveform=waveform)
             self._live_dry_buffer = dry
             cached = self._live_wet_cache.get(cache_key)
             audio = cached if cached is not None else self._process_realtime_effects(dry)
-            if cached is None:
+            if request != self._play_request or not len(audio):
+                return
+            if cached is None and audio.nbytes <= WET_CACHE_BYTES:
                 self._live_wet_cache[cache_key] = audio
-                while len(self._live_wet_cache) > 24:
-                    self._live_wet_cache.pop(next(iter(self._live_wet_cache)))
+                while sum(item.nbytes for item in self._live_wet_cache.copy().values()) > WET_CACHE_BYTES:
+                    self._live_wet_cache.pop(next(iter(self._live_wet_cache), None), None)
             self.preview_data = audio
             self.root.after(0, self.wave.draw)
-            self._start_stream(audio)
+            token = self._start_stream(audio, track_waveform=bool(regions))
+            if regions:
+                self.root.after(0, lambda: self.wave.follow_playback(token, source, len(audio), regions))
             active = sum(effect.get("enabled", True) for effect in self.effects)
             self.root.after(0, lambda: self.status.set(
                 f"Live: {'arpeggio • ' if arpeggiate else ''}{notes_label(notes)} • "
@@ -204,7 +290,7 @@ class AudioLogicMixin:
         except Exception as exc:
             self.root.after(0, lambda e=exc: messagebox.showerror("Playback failed", str(e)))
 
-    def _start_stream(self, audio, repeats=None):
+    def _start_stream(self, audio, repeats=None, track_waveform=False):
         with self._stream_lock:
             self._stream_token += 1
             token = self._stream_token
@@ -214,12 +300,15 @@ class AudioLogicMixin:
             process = subprocess.Popen(
                 ["pacat", "--playback", "--raw", "--format=s16le",
                  f"--rate={RATE}", "--channels=2", f"--device={PULSE_SINK}",
-                 "--latency-msec=25"],
+                 f"--latency-msec={PLAYBACK_LATENCY_MS}"],
                 stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL, bufsize=0)
             self._stream_process = process
-            self._stream_buffer = np.asarray(audio, dtype=np.float64)
+            self._stream_buffer = np.asarray(audio)
             self._stream_position = 0
+            self._stream_waveform = track_waveform
+            self._stream_waveform_start = None
+            self._stream_waveform_frames = 0
             if repeats is None:
                 selected = max(0, min(64, int(self.loop_count.get())))
                 repeats = (0 if selected == 0 else selected) if self.loop.get() else 1
@@ -249,7 +338,12 @@ class AudioLogicMixin:
                     chunk = np.array(audio[position:end], copy=True)
                     self._stream_position = end
                 pcm = (np.clip(chunk, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
-                process.stdin.write(pcm)
+                written = process.stdin.write(pcm)
+                with self._stream_lock:
+                    if token == self._stream_token and self._stream_waveform and written:
+                        if self._stream_waveform_start is None:
+                            self._stream_waveform_start = time.monotonic() + PLAYBACK_LATENCY_MS / 1000
+                        self._stream_waveform_frames += written // 4
         except (BrokenPipeError, OSError):
             pass
         finally:
@@ -261,6 +355,21 @@ class AudioLogicMixin:
             with self._stream_lock:
                 if process is self._stream_process:
                     self._stream_process = None
+                    self._stream_waveform = False
+
+    def waveform_playback_position(self, token, frames):
+        with self._stream_lock:
+            if (token != self._stream_token or self._stream_process is None
+                    or len(self._stream_buffer) != frames):
+                return False, None
+            if self._stream_waveform_start is None:
+                return True, None
+            elapsed = int((time.monotonic() - self._stream_waveform_start) * RATE)
+            if elapsed < 0 or not self._stream_waveform_frames:
+                return True, None
+            # Follow the submitted audio if the writer falls behind the wall clock.
+            queued_limit = max(0, self._stream_waveform_frames - RATE * PLAYBACK_LATENCY_MS // 1000)
+            return True, min(elapsed, queued_limit) % frames
 
     def _replace_stream_buffer(self, audio, expected_token=None):
         if expected_token is not None and expected_token != self._stream_token:
@@ -274,16 +383,25 @@ class AudioLogicMixin:
             if not process or process.poll() is not None:
                 return
             position = self._stream_position
-            self._stream_buffer = np.asarray(audio, dtype=np.float64)
+            self._stream_buffer = np.asarray(audio)
             self._stream_position = min(position, max(0, len(audio) - 1))
 
     def export(self):
         if self._export_busy:
             self.status.set("A sample is already being saved.")
             return
+        try:
+            length = parse_length(self.duration.get())
+        except ValueError as error:
+            self.status.set(str(error))
+            return
+        arpeggiate = bool(self.arpeggiator.get() and self.arp_order)
+        if length == 0 and not arpeggiate:
+            self.status.set("Length is 0 seconds.")
+            return
         os.makedirs(EXPORTS, exist_ok=True)
         rendered = "-".join(note_name(n).replace("#", "s") for n in self.current_notes)
-        base = f"figlib_{self.genre.get()}_{rendered}_{time.strftime('%H%M%S')}.wav"
+        base = f"figlib_{self.genre.get()}_{rendered}_{time.strftime('%H%M%S')}"
         path = filedialog.asksaveasfilename(
             parent=self.root,
             title="Export audio",
@@ -294,7 +412,6 @@ class AudioLogicMixin:
         )
         if not path:
             return
-        arpeggiate = bool(self.arpeggiator.get() and self.arp_order)
         notes = list(self.arp_order if arpeggiate else self.current_notes)
         cache_key = self._live_playback_key(notes, arpeggiate)
         selected_loops = max(0, min(64, int(self.loop_count.get())))
@@ -307,17 +424,80 @@ class AudioLogicMixin:
                          args=(path, notes, cache_key, arpeggiate,
                                export_loops), daemon=True).start()
 
+    def send_to_tape(self):
+        if self._export_busy:
+            self.status.set("A sample is already being saved.")
+            return
+        if not tape_is_open():
+            self.status.set("Open TempTape to send audio.")
+            return
+        options = TapeExportDialog(self.root).result
+        if options is None:
+            return
+        seconds, bpm, beats = options
+        arpeggiate = bool(self.arpeggiator.get() and self.arp_order)
+        notes = list(self.arp_order if arpeggiate else self.current_notes)
+        try:
+            if seconds is None and parse_length(self.duration.get()) == 0 and not arpeggiate:
+                self.status.set("Length is 0 seconds.")
+                return
+            key = self._live_playback_key(notes, arpeggiate)
+            loops = max(1, min(64, int(self.loop_count.get()))) if arpeggiate and self.loop.get() else 1
+        except ValueError as error:
+            self.status.set(str(error))
+            return
+        label = f"FigSynth {self.genre.get()} " + " ".join(note_name(n) for n in notes)
+        self._export_busy = True
+        self.status.set("Sending to Tape…")
+        threading.Thread(target=self._send_to_tape_worker,
+                         args=(label, notes, key, arpeggiate, loops, seconds, bpm, beats), daemon=True).start()
+
+    def _send_to_tape_worker(self, label, notes, key, arpeggiate, loops, seconds=None, bpm=None, beats=None, track=None):
+        try:
+            with tempfile.TemporaryDirectory(prefix="figsynth-tape-") as folder:
+                path = os.path.join(folder, "sound.wav")
+                if seconds is None:
+                    audio = self._audio_for_export(notes, key, arpeggiate, loops)
+                else:
+                    frames = max(1, round(seconds * RATE))
+                    dry = self._render_playback(notes, arpeggiate, duration=seconds, bpm=bpm)
+                    if arpeggiate and len(dry):
+                        dry = self._repeat_count(dry, math.ceil(frames / len(dry)))
+                    dry = np.pad(dry[:frames], ((0, max(0, frames - len(dry))), (0, 0)))
+                    wet = self._process_live_macros(dry)
+                    audio = np.pad(wet[:frames], ((0, max(0, frames - len(wet))), (0, 0)))
+                self._write_audio_file(path, audio)
+                helper = os.environ.get("TEMPORATAPE_SEND", "/usr/local/bin/temporatape-send")
+                command = [helper, path, "--name", label, "--focus-if-open"]
+                if track is not None:
+                    command += ["--track", str(track)]
+                if bpm is not None and bpm.is_integer() and beats <= 4096:
+                    command += ["--bpm", str(int(bpm)), "--beats", str(beats)]
+                result = subprocess.run(command,
+                                        capture_output=True, text=True, check=False)
+                if result.returncode:
+                    raise RuntimeError(result.stderr.strip() or f"Tape sender exited with status {result.returncode}.")
+            self.root.after(0, self._finish_tape_send)
+        except Exception as error:
+            self.root.after(0, lambda exc=error: self._finish_tape_send(exc))
+
+    def _finish_tape_send(self, error=None):
+        self._export_busy = False
+        self.status.set(f"Could not send to Tape: {error}" if error else "Sent to Tape.")
+
+    def _audio_for_export(self, notes, cache_key, arpeggiate, export_loops):
+        audio = self._live_wet_cache.get(cache_key)
+        if audio is None or (export_loops > 1 and parse_length(self.duration.get()) is None):
+            dry = self._render_playback(notes, arpeggiate)
+            if export_loops > 1:
+                dry = self._repeat_count(dry, export_loops)
+            return self._process_live_macros(dry)
+        return self._repeat_count(audio, export_loops) if export_loops > 1 else audio
+
     def _export_worker(self, path, notes, cache_key, arpeggiate=False,
                        export_loops=1):
         try:
-            audio = self._live_wet_cache.get(cache_key)
-            if audio is None:
-                dry = self._render_playback(notes, arpeggiate)
-                if export_loops > 1:
-                    dry = self._repeat_count(dry, export_loops)
-                audio = self._process_live_macros(dry)
-            elif export_loops > 1:
-                audio = self._repeat_count(audio, export_loops)
+            audio = self._audio_for_export(notes, cache_key, arpeggiate, export_loops)
             self._write_audio_file(path, audio)
             self.root.after(0, lambda: self._finish_export(path))
         except Exception as exc:

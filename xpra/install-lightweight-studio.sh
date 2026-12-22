@@ -17,11 +17,11 @@ script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y --no-install-recommends \
-  adwaita-icon-theme audacity automake build-essential calf-plugins cmake curl dbus-x11 eq10q ffmpeg guitarix-lv2 \
+  adwaita-icon-theme audacity automake build-essential calf-plugins cmake curl dbus-x11 default-jdk-headless eq10q ffmpeg guitarix-lv2 \
   invada-studio-plugins-lv2 libasound2-dev libaubio-dev lsp-plugins-lv2 \
   libgl1-mesa-dev libjack-jackd2-dev liblo-dev libqt5opengl5-dev \
   libpulse-dev librsvg2-common librubberband-dev libsamplerate0-dev libsndfile1-dev libtool mda-lv2 mousepad nginx \
-  libsdl2-2.0-0 libxkbcommon-x11-0 novnc openbox padthv1-lv2 patch pcmanfm pkg-config pulseaudio pulseaudio-utils python3 python3-numpy python3-scipy python3-soundfile python3-tk rustup swh-lv2 \
+  libsdl2-2.0-0 libxkbcommon-x11-0 novnc openbox padthv1-lv2 patch pcmanfm pkg-config pulseaudio pulseaudio-utils python3 python3-numpy python3-scipy python3-soundfile python3-tk puredata-core puredata-dev puredata-gui rustup swh-lv2 \
   qt5-qmake qtbase5-dev samplv1-lv2 so-synth-lv2 synthv1-lv2 tint2 \
   unzip websockify x11-utils x11vnc x42-plugins xdotool xvfb
 
@@ -92,6 +92,15 @@ cp -a "$script_dir/figlib-sampler/." /usr/local/share/temporaman/figlib-sampler/
 chown -R root:root /usr/local/share/temporaman/figlib-sampler
 find /usr/local/share/temporaman/figlib-sampler -type d -exec chmod 0755 {} +
 chmod 0755 /usr/local/share/temporaman/figlib-sampler/figlib-sampler.py
+cc -O3 -shared -fPIC \
+  /usr/local/share/temporaman/figlib-sampler/figlib54/src/pySynth/effects/_render_kernels.c \
+  -lm -o /usr/local/share/temporaman/figlib-sampler/figlib54/src/pySynth/effects/_render_kernels.so
+python3 /usr/local/share/temporaman/figlib-sampler/figlib54/src/pySynth/effects/keiko.py \
+  /usr/local/share/temporaman/figlib-sampler/figlib54/src/pySynth/effects/keiko_java/keiko-effects.jar
+make -C "$script_dir/figlib-sampler/pd"
+install -d -o root -g root -m 0755 /usr/local/lib/temporaman/pd
+install -o root -g root -m 0755 "$script_dir/figlib-sampler/pd/figlib_pd.pd_linux" \
+  "$script_dir/figlib-sampler/pd/figlib-pd-render" /usr/local/lib/temporaman/pd/
 install -o root -g root -m 0644 "$script_dir/login.html" /var/www/temporaman/login.html
 install -o root -g root -m 0644 "$script_dir/shrine.html" /var/www/temporaman/shrine.html
 install -o root -g root -m 0644 "$script_dir/collab.js" /var/www/temporaman/collab.js
