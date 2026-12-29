@@ -14,18 +14,40 @@ if [[ "${ID:-}" != "ubuntu" || "${VERSION_CODENAME:-}" != "noble" ]]; then
 fi
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+# Public HTTPS URL is deployment configuration, not a source-code constant.
+STUDIO_URL="${STUDIO_URL:-https://studio.example.com/temporaman/}"
+printf '%s\n' "$STUDIO_URL" | grep -Eq '^https://[^[:space:]]+/temporaman/?$' || {
+  printf 'STUDIO_URL must be an HTTPS URL ending in /temporaman/.\n' >&2
+  exit 1
+}
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
 apt-get install -y --no-install-recommends \
-  adwaita-icon-theme audacity automake build-essential calf-plugins cmake curl dbus-x11 default-jdk-headless eq10q ffmpeg guitarix-lv2 \
-  invada-studio-plugins-lv2 libasound2-dev libaubio-dev lsp-plugins-lv2 \
+  adwaita-icon-theme audacity automake build-essential calf-plugins cmake curl cython3 dbus-x11 default-jdk-headless eq10q ffmpeg gir1.2-gtk-3.0 guitarix-lv2 \
+  invada-studio-plugins-lv2 libasound2-dev libasound2-plugins libaubio-dev lsp-plugins-lv2 \
   libgl1-mesa-dev libjack-jackd2-dev liblo-dev libqt5opengl5-dev \
   libpulse-dev librsvg2-common librubberband-dev libsamplerate0-dev libsndfile1-dev libtool mda-lv2 mousepad nginx \
-  libsdl2-2.0-0 libxkbcommon-x11-0 novnc openbox padthv1-lv2 patch pcmanfm pkg-config pulseaudio pulseaudio-utils python3 python3-numpy python3-scipy python3-soundfile python3-tk puredata-core puredata-dev puredata-gui rustup swh-lv2 \
-  qt5-qmake qtbase5-dev samplv1-lv2 so-synth-lv2 synthv1-lv2 tint2 \
-  unzip websockify x11-utils x11vnc x42-plugins xdotool xvfb
+  libsdl2-dev libxkbcommon-x11-0 novnc openbox padthv1-lv2 patch pcmanfm pkg-config pulseaudio pulseaudio-utils python3 python3-dev python3-numpy python3-scipy python3-soundfile python3-tk python3-pil rustup swh-lv2 \
+  puredata-core puredata-dev puredata-doc puredata-gui python3-gi python3-rtmidi python3-websockets qt5-qmake qtbase5-dev samplv1-lv2 so-synth-lv2 synthv1-lv2 tint2 \
+  python3-gi-cairo libarchive-dev libqt5svg5-dev libqt5xmlpatterns5-dev qttools5-dev ladspa-sdk unzip websockify x11-utils x11vnc x42-plugins xarchiver xdotool xvfb
 
 apt-get install -y --no-install-recommends -t noble-backports hydrogen
+
+hydrogen_source="$(mktemp -d)"
+curl -fsSL https://codeload.github.com/hydrogen-music/hydrogen/tar.gz/refs/tags/1.2.2 \
+  -o "$hydrogen_source/source.tar.gz"
+printf '%s  %s\n' 'b38173b28cc260e5e02a7300f171cf7fefafd8c3763f31f6f8b2aafccb4bc7b5' \
+  "$hydrogen_source/source.tar.gz" | sha256sum -c -
+tar -xzf "$hydrogen_source/source.tar.gz" --strip-components=1 -C "$hydrogen_source"
+patch -d "$hydrogen_source" -p1 < "$script_dir/hydrogen/tape-export.patch"
+cmake -S "$hydrogen_source" -B "$hydrogen_source/build" -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_INSTALL_PREFIX=/usr -DWANT_SHARED=OFF -DWANT_DEBUG=OFF -DWANT_CPPUNIT=OFF \
+  -DWANT_RUBBERBAND=OFF
+cmake --build "$hydrogen_source/build" --target hydrogen --parallel 1
+install -D -o root -g root -m 0755 "$hydrogen_source/build/src/gui/hydrogen" \
+  /usr/local/libexec/temporaman-hydrogen/hydrogen
+rm -rf "$hydrogen_source"
+
 bash "$script_dir/install-speech-engines.sh"
 
 if ! id audacity-studio >/dev/null 2>&1; then
@@ -34,7 +56,7 @@ fi
 
 install -d -o audacity-studio -g audacity-studio -m 0750 \
   /srv/audacity-studio /srv/audacity-studio/imports \
-  /srv/audacity-studio/projects /srv/audacity-studio/exports
+  /srv/audacity-studio/projects /srv/audacity-studio/exports /srv/audacity-studio/projects/JoJoBeans
 install -d -o audacity-studio -g audacity-studio -m 0700 /srv/audacity-studio/audio-inputs
 if [[ ! -f /srv/audacity-studio/audio-inputs/asoundrc-inputs.conf ]]; then
   install -o audacity-studio -g audacity-studio -m 0600 /dev/null \
@@ -79,14 +101,27 @@ install -o root -g root -m 0644 "$script_dir/tint2rc" /etc/audacity-studio/tint2
 install -o root -g root -m 0755 "$script_dir/audacity-studio-launch" /usr/local/libexec/audacity-studio-launch
 install -o root -g root -m 0755 "$script_dir/audacity-studio-open-app" /usr/local/libexec/audacity-studio-open-app
 install -o root -g root -m 0755 "$script_dir/temporaman-downloader.py" /usr/local/libexec/temporaman-downloader
+install -o root -g root -m 0644 "$script_dir/temporaman_vintage.py" /usr/local/libexec/temporaman_vintage.py
+install -o root -g root -m 0644 "$script_dir/temporaman_vintage_cache.py" /usr/local/libexec/temporaman_vintage_cache.py
+install -o root -g root -m 0644 "$script_dir/temporaman_vintage_feed.py" /usr/local/libexec/temporaman_vintage_feed.py
+install -o root -g root -m 0644 "$script_dir/temporaman_vintage_player.py" /usr/local/libexec/temporaman_vintage_player.py
 install -o root -g root -m 0755 "$script_dir/temporaman-speech.py" /usr/local/libexec/temporaman-speech
 rm -f /usr/local/libexec/temporaman-files
 install -o root -g root -m 0755 "$script_dir/audacity-studio-web.py" /usr/local/libexec/audacity-studio-web
+install -o root -g root -m 0755 "$script_dir/audacity-studio-web.py" /usr/local/libexec/audacity-studio-upload
 install -o root -g root -m 0755 "$script_dir/audacity-studio-apps.py" /usr/local/libexec/audacity-studio-apps
+install -o root -g root -m 0755 "$script_dir/temporaman-midi.py" /usr/local/libexec/temporaman-midi
 install -o root -g root -m 0755 "$script_dir/audacity-studio-collab.py" /usr/local/libexec/audacity-studio-collab
+install -o root -g root -m 0755 "$script_dir/temporaman-window.py" /usr/local/libexec/temporaman-window
 install -o root -g root -m 0755 "$script_dir/openrb-338/openrb-figlib-kit.py" \
   /usr/local/libexec/openrb-figlib-kit
 install -o root -g root -m 0644 "$script_dir/audacity-plugins/peteshift.ny" /usr/share/audacity/plug-ins/peteshift.ny
+install -d -o audacity-studio -g audacity-studio -m 0750 /srv/audacity-studio/.audacity-files /srv/audacity-studio/.audacity-files/plug-ins
+install -o root -g root -m 0644 "$script_dir/audacity-plugins/import-at-cursor.ny" /srv/audacity-studio/.audacity-files/plug-ins/import-at-cursor.ny
+install -o root -g root -m 0644 "$script_dir/audacity-plugins/send-to-tape.ny" /srv/audacity-studio/.audacity-files/plug-ins/send-to-tape.ny
+install -d -o audacity-studio -g audacity-studio -m 0700 /srv/audacity-studio/.local/share/temporatape/audacity-send
+install -o root -g root -m 0755 "$script_dir/temporaman-audacity-tape.py" /usr/local/libexec/temporaman-audacity-tape
+install -m 0644 "$script_dir/temporaman-audacity-tape.service" "$script_dir/temporaman-audacity-tape.path" /etc/systemd/system/
 install -d -o root -g root -m 0755 /usr/local/share/temporaman/figlib-sampler
 cp -a "$script_dir/figlib-sampler/." /usr/local/share/temporaman/figlib-sampler/
 chown -R root:root /usr/local/share/temporaman/figlib-sampler
@@ -104,8 +139,35 @@ install -o root -g root -m 0755 "$script_dir/figlib-sampler/pd/figlib_pd.pd_linu
 install -o root -g root -m 0644 "$script_dir/login.html" /var/www/temporaman/login.html
 install -o root -g root -m 0644 "$script_dir/shrine.html" /var/www/temporaman/shrine.html
 install -o root -g root -m 0644 "$script_dir/collab.js" /var/www/temporaman/collab.js
+install -o root -g root -m 0644 "$script_dir/workspace.css" /var/www/temporaman/workspace.css
+install -d /var/www/temporaman/mobile /usr/local/share/temporaman/mobile
+install -m 0644 "$script_dir/mobile-ui/"* /var/www/temporaman/mobile/
+rm -f /var/www/temporaman/mobile/{acid,common,downloader,figsynth,index,sampler,speech,tape}.js /var/www/temporaman/mobile/mobile.css
+install -m 0644 "$script_dir/mobile/"*.py /usr/local/share/temporaman/mobile/
+install -m 0755 "$script_dir/temporaman-mobile.py" /usr/local/libexec/temporaman-mobile
+install -m 0755 "$script_dir/sample_share.py" /usr/local/libexec/temporaman-send-sample
+install -m 0644 "$script_dir/sample_share.py" /usr/local/share/temporaman/sample_share.py
+install -o root -g root -m 0644 "$script_dir/work-view.js" /var/www/temporaman/work-view.js
+install -o root -g root -m 0644 "$script_dir/temporaman-work-cover-logo.png" /usr/share/novnc/temporaman-work-cover-logo.png
 install -o root -g root -m 0644 "$script_dir/audio-input.js" /var/www/temporaman/audio-input.js
+install -o root -g root -m 0644 "$script_dir/midi-input.js" /var/www/temporaman/midi-input.js
 install -o root -g root -m 0644 "$script_dir/launchers/"*.desktop /usr/local/share/applications/
+install -o root -g root -m 0755 "$script_dir/../fm338-desktop/desktop/tape_export.py" /usr/local/libexec/temporaman-fm338-tape
+sh "$script_dir/../fm338-desktop/desktop/build.sh"
+install -o root -g root -m 0755 "$script_dir/../fm338-desktop/build/fm338/desktop/fm338" /usr/local/bin/fm338
+install -d -o audacity-studio -g audacity-studio -m 0755 /srv/audacity-studio/projects/FM338
+make -C "$script_dir/../jojobeans"
+install -o root -g root -m 0755 "$script_dir/../jojobeans/jojobeans" /usr/local/bin/jojobeans
+install -o root -g root -m 0755 "$script_dir/../jojobeans/temporaman-acid" /usr/local/bin/temporaman-acid
+install -d /usr/local/share/temporaman/temporatape
+install -o root -g root -m 0755 "$script_dir/../jojobeans/temporatape/"*.py /usr/local/share/temporaman/temporatape/
+ln -sfn /usr/local/share/temporaman/temporatape/tape_send.py /usr/local/bin/temporatape-send
+install -o root -g root -m 0644 "$script_dir/../jojobeans/acid-oscillators.bin" /usr/local/share/temporaman/figlib-sampler/
+install -o root -g root -m 0644 "$script_dir/../jojobeans/acid-picker.py" /usr/local/libexec/temporaman-acid-picker
+install -o root -g root -m 0644 "$script_dir/../jojobeans/hydrogen_kit.py" /usr/local/libexec/temporaman-hydrogen-kit.py
+rm -f /usr/local/share/applications/temporaman-giada.desktop \
+  /usr/local/share/applications/temporaman-koala.desktop /usr/local/share/applications/temporaman-browser.desktop \
+  /usr/local/libexec/temporaman-giada
 install -o root -g root -m 0644 "$script_dir/icons/"* /usr/local/share/icons/
 bash "$script_dir/install-application-place.sh"
 install -o audacity-studio -g audacity-studio -m 0644 "$script_dir/asoundrc" /srv/audacity-studio/.asoundrc
@@ -139,8 +201,8 @@ rm -f /usr/local/bin/helio \
   /usr/local/share/icons/temporaman-helio.svg
 
 yt_dlp_download="$(mktemp)"
-curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/download/2026.10.26/yt-dlp -o "$yt_dlp_download"
-printf '%s  %s\n' 'e51e69e89489f199530f13d32a4342da3ddb2cf34842f364603a066db05afbf3' "$yt_dlp_download" | sha256sum -c -
+curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/download/2026.11.23/yt-dlp -o "$yt_dlp_download"
+printf '%s  %s\n' 'e8665ed64d6b9172773e812f891fb707a0cb1ee8d9ef4fc1acb00cabee4c5256' "$yt_dlp_download" | sha256sum -c -
 install -o root -g root -m 0755 "$yt_dlp_download" /usr/local/bin/yt-dlp
 rm -f "$yt_dlp_download"
 
@@ -200,10 +262,13 @@ curl -fsSL \
   https://codeload.github.com/pingw33n/OpenRB-338/tar.gz/79e003326a657e0ebfa92fdb18101069fe1f55a3 \
   -o "$openrb_source"
 printf '%s  %s\n' \
-  'f3356f851748bd77df4adc8726d558121d8a6792ac4d83ef69c5fa9ee1da5bbf' \
+  'a805a9442fb35811c00f9dd00db7671385c1413108c612187a1b26d014a9ac4a' \
   "$openrb_source" | sha256sum -c -
 tar -xzf "$openrb_source" --strip-components=1 -C "$openrb_source_directory"
 patch -d "$openrb_source_directory" -p1 < "$script_dir/openrb-338/figlib-menu.patch"
+patch -d "$openrb_source_directory" -p1 < "$script_dir/openrb-338/tape-export.patch"
+install -m 0644 "$script_dir/openrb-338/tape_export.rs" \
+  "$openrb_source_directory/crates/orb-ui/src/tape_export.rs"
 rustup toolchain install 1.99.1 --profile minimal
 (
   cd "$openrb_source_directory"
@@ -218,35 +283,49 @@ rm -rf "$openrb_release_directory" "$openrb_source_directory"
 rm -f "$openrb_release" "$openrb_standard" "$openrb_source"
 
 install -o root -g root -m 0644 "$script_dir/audacity-studio.service" /etc/systemd/system/audacity-studio.service
+install -o root -g root -m 0644 "$script_dir/audacity-studio-upload.service" /etc/systemd/system/audacity-studio-upload.service
 install -o root -g root -m 0644 "$script_dir/audacity-studio-apps.service" /etc/systemd/system/audacity-studio-apps.service
 install -o root -g root -m 0644 "$script_dir/audacity-studio-collab.service" /etc/systemd/system/audacity-studio-collab.service
-install -o root -g root -m 0644 "$script_dir/audacity-studio.nginx" /etc/nginx/snippets/margeux-temporaman.conf
+install -o root -g root -m 0644 "$script_dir/temporaman-window.service" /etc/systemd/system/temporaman-window.service
+install -m 0644 "$script_dir/temporaman-mobile.service" /etc/systemd/system/temporaman-mobile.service
+install -o root -g root -m 0644 "$script_dir/audacity-studio.nginx" /etc/nginx/snippets/temporaman.conf
+install -o root -g root -m 0644 "$script_dir/audacity-studio-midi.nginx" /etc/nginx/snippets/temporaman-midi.conf
+install -o root -g root -m 0644 "$script_dir/audacity-studio-midi.service" /etc/systemd/system/audacity-studio-midi.service
 
-for margeux_config in /etc/nginx/sites-available/margeux /etc/nginx/sites-enabled/margeux; do
-  if [[ -f "$margeux_config" ]] && ! grep -qxF '    include /etc/nginx/snippets/margeux-temporaman.conf;' "$margeux_config"; then
-    sed -i '/include \/etc\/nginx\/snippets\/margeux-gable.conf;/i\    include /etc/nginx/snippets/margeux-temporaman.conf;' "$margeux_config"
-  fi
-done
+# Include the installed snippet inside the destination host's HTTPS server.
+# Leave unrelated virtual hosts and their certificates untouched.
+printf '%s\n' "$STUDIO_URL" > /etc/audacity-studio/url
+chmod 0644 /etc/audacity-studio/url
+printf 'Nginx HTTPS server must include /etc/nginx/snippets/temporaman.conf;\n'
 
 install -o root -g root -m 0750 /dev/stdin /usr/local/sbin/audacity-studio-password <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
-printf 'Studio URL: https://margeux.com/temporaman/\nPassword: '
+printf 'Studio URL: '
+cat /etc/audacity-studio/url
+printf 'Password: '
 cat /etc/audacity-studio/password
 printf '\n'
 EOF
 
 systemctl disable --now xpra-server.socket xpra-server.service 2>/dev/null || true
 systemctl daemon-reload
+systemctl enable --now audacity-studio-midi
 systemctl enable --now audacity-studio
+systemctl enable --now audacity-studio-upload
 systemctl enable --now audacity-studio-apps
 systemctl enable --now audacity-studio-collab
+systemctl enable --now temporaman-audacity-tape.path
+systemctl enable --now temporaman-window
+systemctl enable --now temporaman-mobile
 
 for attempt in $(seq 1 30); do
   if ss -ltn | awk '{print $4}' | grep -q '^127.0.0.1:14500$' && \
      ss -ltn | awk '{print $4}' | grep -q '^127.0.0.1:14501$' && \
      ss -ltn | awk '{print $4}' | grep -q '^127.0.0.1:14502$' && \
-     ss -ltn | awk '{print $4}' | grep -q '^127.0.0.1:14503$'; then
+     ss -ltn | awk '{print $4}' | grep -q '^127.0.0.1:14503$' && \
+     ss -ltn | awk '{print $4}' | grep -q '^127.0.0.1:14504$' && \
+     ss -ltn | awk '{print $4}' | grep -q '^127.0.0.1:14505$'; then
     break
   fi
   if [[ "$attempt" -eq 30 ]]; then
@@ -260,5 +339,5 @@ done
 
 nginx -t
 systemctl reload nginx
-printf '\nTemporaman installed at https://margeux.com/temporaman/\n'
+printf '\nStudio services installed. Configure the HTTPS server for %s\n' "$STUDIO_URL"
 /usr/local/sbin/audacity-studio-password

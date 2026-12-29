@@ -5,3 +5,24 @@ __pycache__/
 dist/
 github-upload/
 *.tar.gz
+
+# Local build products and private runtime data.
+*.o
+*.so
+*.class
+*.jar
+*.pd_linux
+/jojobeans/jojobeans
+/jojobeans/temporaman-acid
+/jojobeans/test_engine
+/jojobeans/test_acid
+/jojobeans/test_step_fx
+/jojobeans/acid-oscillators.bin
+/jojobeans/.figlib-build/
+/fm338-desktop/build/
+.agents/
+.aws/
+.codex/
+uploads/
+.env
+.env.local

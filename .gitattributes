@@ -1,0 +1,3 @@
+# Preserve upstream source/license formatting and patch context exactly.
+fm338-desktop/** -whitespace
+*.patch -whitespace

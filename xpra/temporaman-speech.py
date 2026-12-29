@@ -6,10 +6,11 @@ import secrets
 import shutil
 import subprocess
 import tempfile
+import sys
 import wave
 from pathlib import Path
 
-IMPORTS = Path("/srv/audacity-studio/imports")
+IMPORTS = Path(os.environ.get("TEMPORAMAN_IMPORTS", "/srv/audacity-studio/imports"))
 ESPEAK = Path("/usr/bin/espeak-ng")
 PIPER = Path("/opt/temporaman-piper-1.8.0/bin/python")
 MODEL = Path("/usr/local/share/temporaman/speech/en_US-libritts_r-medium.onnx")
@@ -92,6 +93,11 @@ def save_audio(source: Path, engine: str, voice: str) -> Path:
 
 
 def main() -> None:
+    sys.path.insert(0, os.environ.get("TEMPORAMAN_MOBILE_LIB", "/usr/local/share/temporaman"))
+    try:
+        from mobile.speech import read_settings, write_settings
+    except ImportError:
+        read_settings = write_settings = None
     voices = piper_speakers()
     engine, voice, speed, pitch = "espeak", "plain", 1.0, 50
     phrase = ""
@@ -101,6 +107,10 @@ def main() -> None:
         path = Path(directory) / "speech.wav"
         while True:
             try:
+                if read_settings:
+                    shared = read_settings()
+                    phrase, engine, voice = shared["text"], shared["engine"], shared["voice"]
+                    speed, pitch = shared["speed"], shared["pitch"]
                 line = input(f"\n{engine}/{voice}> ").strip()
                 command, _, argument = line.partition(" ")
                 command = command.lower()
@@ -172,6 +182,13 @@ def main() -> None:
                     print("  quit            Close Speech")
                 elif command:
                     print("Unknown command. Type help.")
+                if write_settings and command in {"text", "engine", "voice", "speed", "pitch"}:
+                    changes = {"text": phrase, "engine": engine, "voice": voice, "speed": speed, "pitch": pitch}
+                    updated = read_settings()
+                    updated[command] = changes[command]
+                    if command == "engine":
+                        updated["voice"] = voice
+                    write_settings(updated)
             except EOFError:
                 return
             except KeyboardInterrupt:

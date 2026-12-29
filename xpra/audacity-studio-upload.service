@@ -1,0 +1,18 @@
+[Unit]
+Description=Temporaman browser file uploads
+After=audacity-studio.service
+
+[Service]
+Type=simple
+User=audacity-studio
+Group=audacity-studio
+ExecStart=/usr/bin/python3 /usr/local/libexec/audacity-studio-upload --upload-only
+Restart=on-failure
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/srv/audacity-studio/imports
+
+[Install]
+WantedBy=multi-user.target

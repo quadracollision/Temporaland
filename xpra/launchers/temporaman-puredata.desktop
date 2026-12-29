@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Pure Data
+Comment=Create and play audio patches
+Exec=/usr/local/libexec/audacity-studio-open-app puredata
+TryExec=/usr/bin/pd
+Icon=puredata
+Terminal=false
+StartupNotify=false

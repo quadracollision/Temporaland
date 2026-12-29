@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=SynthGPT
+Comment=Open Fadr Siren
+Exec=/usr/local/libexec/audacity-studio-open-app synthgpt
+TryExec=/usr/bin/google-chrome-stable
+Icon=audio-x-generic
+Terminal=false
+StartupNotify=false

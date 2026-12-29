@@ -4,7 +4,9 @@ set -euo pipefail
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
-bash -n scripts/*.sh xpra/*.sh
+for script in scripts/*.sh xpra/*.sh fm338-desktop/desktop/*.sh; do
+  bash -n "$script"
+done
 python3 -m py_compile \
   xpra/audacity-studio-apps.py \
   xpra/audacity-studio-collab.py \
@@ -13,8 +15,13 @@ python3 -m py_compile \
   xpra/figlib-sampler/figsynth/*.py \
   xpra/openrb-338/openrb-figlib-kit.py \
   xpra/temporaman-downloader.py
+python3 -m compileall -q jojobeans/temporatape xpra/mobile
+python3 -m py_compile xpra/sample_share.py xpra/temporaman_vintage*.py xpra/temporaman-mobile.py xpra/temporaman-window.py
 python3 -m unittest discover -s xpra/figlib-sampler/tests
-node --check xpra/collab.js
+python3 -m unittest discover -s xpra/tests -p 'test_*.py'
+for script in xpra/*.js xpra/mobile-ui/*.js; do
+  node --check "$script"
+done
 node --check xpra/audio-input.js
 
 if [[ ! -s xpra/audacity-plugins/peteshift.ny ]] ||

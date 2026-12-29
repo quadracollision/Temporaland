@@ -42,6 +42,9 @@ class Waveform(tk.Canvas):
         self.bind("<Button-3>", self._show_chop_menu)
         self.chop_menu = tk.Menu(self, tearoff=False)
         self.chop_menu.add_command(label="Assign chop to key…", command=app.begin_chop_assignment)
+        self.chop_menu.add_separator()
+        for target, label in (("acid", "TemporAcid"), ("sampler", "TempSamp"), ("tape", "TempTape")):
+            self.chop_menu.add_command(label=f"Send to {label}…", command=lambda target=target: app.send_sample_to(target))
         self.dragging = None
         self._signal_audio = None
         self._signal_size = None

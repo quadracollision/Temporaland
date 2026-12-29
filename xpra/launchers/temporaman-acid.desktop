@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=TemporAcid
+Comment=Sequence acid bass with oscillators and recorded samples
+Exec=/usr/local/libexec/audacity-studio-open-app acid
+Icon=/usr/local/share/icons/temporacid.png
+Terminal=false
+StartupNotify=false

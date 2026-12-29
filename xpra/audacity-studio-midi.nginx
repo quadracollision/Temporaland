@@ -1,0 +1,16 @@
+location = /temporaman/midi-input.js {
+    alias /var/www/temporaman/midi-input.js;
+    add_header Cache-Control "no-cache" always;
+    add_header X-Content-Type-Options "nosniff" always;
+}
+
+location = /temporaman/midi-input {
+    auth_request /temporaman/_auth;
+    proxy_pass http://127.0.0.1:14504/midi;
+    proxy_http_version 1.1;
+    proxy_set_header Host $http_host;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_read_timeout 60s;
+    proxy_buffering off;
+}

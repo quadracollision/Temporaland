@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Applications
+Comment=Open the Temporaman application list
+Exec=/usr/bin/pcmanfm --new-win /usr/local/share/temporaman/applications
+Icon=/usr/local/share/icons/temporaman-applications.svg
+Terminal=false
+StartupNotify=false
+StartupWMClass=Pcmanfm

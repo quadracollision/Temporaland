@@ -13,8 +13,11 @@ After cloning the repository onto an Ubuntu 24.04 server:
 
 ```bash
 ./scripts/validate-repository.sh
-sudo ./xpra/install-lightweight-studio.sh
+sudo env STUDIO_URL=https://studio.example.com/temporaman/ ./xpra/install-lightweight-studio.sh
 ```
+
+Include `/etc/nginx/snippets/temporaman.conf` in the site’s HTTPS nginx server
+block and reload nginx. Certificates and unrelated sites are managed separately.
 
 No deployment password, cookie, SSH key, uploaded sample, chat database, or
 server backup is included. The installer generates a password when necessary.

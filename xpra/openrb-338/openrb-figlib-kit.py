@@ -10,18 +10,23 @@ import sys
 import tempfile
 import threading
 import tkinter as tk
-from tkinter import filedialog, messagebox
+from tkinter import messagebox
 
 import numpy as np
 import soundfile as sf
 
 FIGSYNTH_ROOT = os.environ.get(
     "TEMPORAMAN_FIGSYNTH_ROOT", "/usr/local/share/temporaman/figlib-sampler")
-FIGLIB_ROOT = os.path.join(FIGSYNTH_ROOT, "figlib52")
 sys.path.insert(0, FIGSYNTH_ROOT)
-sys.path.insert(0, os.path.join(FIGLIB_ROOT, "src"))
+from figsynth.figlib_runtime import figlib_source  # noqa: E402
+
+sys.path.insert(0, figlib_source(FIGSYNTH_ROOT))
 
 from figsynth.patches import read_patch  # noqa: E402
+from figsynth import file_picker as filedialog  # noqa: E402
+from figsynth.music import arp_step_seconds, saved_arp_timing  # noqa: E402
+from figsynth.key_samples import render_key_sample, saved_key_samples  # noqa: E402
+from figsynth.length import parse_length  # noqa: E402
 from figsynth.piano_logic import PianoRollLogicMixin  # noqa: E402
 
 
@@ -103,6 +108,7 @@ def patch_state(path):
                   for name, value in document.get("shape", {}).items()
                   if name in knobs})
     mode = document["mode"]
+    duration = parse_length(settings.get("duration", 2.0))
     sample = None
     sample_rate = RATE
     sample_path = None
@@ -122,14 +128,16 @@ def patch_state(path):
         "knobs": knobs,
         "start": number(settings.get("start"), 0.0),
         "end": number(settings.get("end"), 1.0),
-        "duration": min(8.0, max(.05, number(settings.get("duration"), 2.0))),
+        "duration": "full" if duration is None else min(8.0, duration),
         "loop": bool(settings.get("loop", False)),
         "lfo_target": settings.get("lfo_target", "pitch"),
         "root_note": max(0, min(127, number(settings.get("shape_root"), 60, int))),
         "arpeggiator": bool(settings.get("arpeggiator", False)),
         "arp_order": [max(0, min(127, number(note, 60, int)))
                       for note in (settings.get("arp_order") or [])],
-        "arp_step": max(.05, min(2.0, number(settings.get("arp_step"), .2))),
+        "key_samples": saved_key_samples(settings),
+        "arp_step": (arp_step_seconds(*saved_arp_timing(settings)) if "arp_bpm" in settings
+                     else max(.05, min(2.0, number(settings.get("arp_step"), .2)))),
     }
 
 
@@ -139,10 +147,15 @@ def render_patch(path, output, sample_oscillator=False):
         audio = PianoRollLogicMixin._render_sound_state(state, 60)
     elif state["arpeggiator"] and state["arp_order"]:
         hits = []
-        for note in state["arp_order"]:
+        start = 0
+        for index, note in enumerate(state["arp_order"], start=1):
+            end = round(index * state["arp_step"] * RATE)
             hit_state = dict(state)
             hit_state["duration"] = state["arp_step"]
-            hits.append(PianoRollLogicMixin._render_sound_state(hit_state, note))
+            path = state["key_samples"].get(note)
+            hits.append(render_key_sample(path, end - start, RATE) if path else
+                        PianoRollLogicMixin._render_sound_state(hit_state, note))
+            start = end
         audio = np.concatenate(hits, axis=0)
     else:
         audio = PianoRollLogicMixin._render_sound_state(

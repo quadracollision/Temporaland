@@ -7,15 +7,20 @@ colored cursors, and optional control handoff. It does not reimplement
 Audacity.
 
 The active lightweight deployment lives under [`xpra/`](xpra/README.md). Its
-Ubuntu 24.04 installer configures Audacity, FigSynth2, Hydrogen, Shuriken,
-SunVox, OpenRB-338, Nginx, systemd services, persistent project storage, and
-the browser UI.
+Ubuntu 24.04 installer builds the native TempTape, TempSamp, TemporAcid and
+FM338 applications alongside Audacity, FigSynth2, Hydrogen, Shuriken, SunVox,
+OpenRB-338 and Pure Data. It installs the shared desktop, audio services,
+browser UI, and persistent project storage.
 
 ```bash
-sudo ./xpra/install-lightweight-studio.sh
+sudo env STUDIO_URL=https://studio.example.com/temporaman/ ./xpra/install-lightweight-studio.sh
 ./scripts/validate-repository.sh
 ./scripts/build-release.sh
 ```
+
+Include `/etc/nginx/snippets/temporaman.conf` in your HTTPS nginx server block
+and reload nginx after installation; certificates and other virtual hosts are
+managed separately. See [`xpra/README.md`](xpra/README.md) for operation.
 
 Passwords are generated at install time or read from an external file; they
 are not stored in the repository. The current release is recorded in

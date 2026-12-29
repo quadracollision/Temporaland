@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=FM338
+Comment=Two bass synths, 808/909 drums, patterns, and song arrangement
+Exec=/usr/local/libexec/audacity-studio-open-app fm338
+Icon=/usr/local/share/icons/temporaman-fm338.png
+Terminal=false
+StartupNotify=false
+StartupWMClass=fm338
+Categories=AudioVideo;Audio;Music;

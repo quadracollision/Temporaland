@@ -136,7 +136,8 @@
             }
           };
           recorder.onerror = event => stop(event.error?.message || 'The browser stopped recording.');
-          try { recorder.start(200); } catch (error) { stop(error.message); }
+          // Send smaller bursts to the recording bridge without changing the Opus bitrate.
+          try { recorder.start(100); } catch (error) { stop(error.message); }
         };
         connection.onerror = () => stop('Could not reach Temporaman’s recording server.');
         connection.onclose = () => stop('Disconnected from Temporaman’s recording server.');

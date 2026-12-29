@@ -1,0 +1,18 @@
+[Unit]
+Description=Temporaman browser MIDI relay
+Before=audacity-studio.service
+
+[Service]
+User=audacity-studio
+Group=audacity-studio
+SupplementaryGroups=audio
+ExecStart=/usr/bin/python3 /usr/local/libexec/temporaman-midi
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+MemoryMax=64M
+
+[Install]
+WantedBy=multi-user.target

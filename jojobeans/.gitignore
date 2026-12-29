@@ -1,0 +1,5 @@
+/jojobeans
+/test_engine
+/*.o
+/acid-oscillators.bin
+/acid-oscillators.bin.tmp

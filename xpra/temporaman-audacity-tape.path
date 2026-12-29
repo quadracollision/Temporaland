@@ -1,0 +1,9 @@
+[Unit]
+Description=Send Audacity exports to TempTape
+
+[Path]
+PathExistsGlob=/srv/audacity-studio/.local/share/temporatape/audacity-send/*.request
+Unit=temporaman-audacity-tape.service
+
+[Install]
+WantedBy=multi-user.target

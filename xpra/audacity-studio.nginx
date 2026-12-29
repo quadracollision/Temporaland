@@ -25,15 +25,21 @@ location = /temporaman/collab.js {
     add_header X-Content-Type-Options "nosniff" always;
 }
 
+location = /temporaman/workspace.css {
+    alias /var/www/temporaman/workspace.css;
+    add_header Cache-Control "no-cache" always;
+    add_header X-Content-Type-Options "nosniff" always;
+}
+
 location = /temporaman/api/login {
-    proxy_pass http://127.0.0.1:14501/login;
+    proxy_pass http://127.0.0.1:14505/login;
     proxy_set_header X-Real-IP $remote_addr;
     client_max_body_size 8k;
 }
 
 location = /temporaman/_auth {
     internal;
-    client_max_body_size 10m;
+    client_max_body_size 65m;
     proxy_pass http://127.0.0.1:14501/auth;
     proxy_pass_request_body off;
     proxy_set_header Content-Length "";
@@ -51,13 +57,26 @@ location = /temporaman/shrine.html {
     add_header Cache-Control "no-store" always;
 }
 
+location = /temporaman/workspace.html {
+    auth_request /temporaman/_auth;
+    error_page 401 =302 /temporaman/login.html;
+    alias /var/www/temporaman/shrine.html;
+    add_header Cache-Control "no-store" always;
+}
+
+location = /temporaman/work-view.js {
+    alias /var/www/temporaman/work-view.js;
+    add_header Cache-Control "no-cache" always;
+    add_header X-Content-Type-Options "nosniff" always;
+}
+
 location = /temporaman/upload {
     auth_request /temporaman/_auth;
     error_page 401 =302 /temporaman/login.html;
-    proxy_pass http://127.0.0.1:14501/upload;
+    proxy_pass http://127.0.0.1:14505/upload;
     proxy_set_header Cookie $http_cookie;
     proxy_set_header X-Real-IP $remote_addr;
-    client_max_body_size 10m;
+    client_max_body_size 65m;
     proxy_read_timeout 3600;
     proxy_send_timeout 3600;
 }
@@ -89,6 +108,13 @@ location = /temporaman/launch/downloader {
     proxy_set_header Cookie $http_cookie;
     proxy_set_header X-Real-IP $remote_addr;
     client_max_body_size 1k;
+}
+
+location = /temporaman/active-window {
+    auth_request /temporaman/_auth;
+    proxy_pass http://127.0.0.1:14506/active-window;
+    proxy_connect_timeout 2s;
+    proxy_read_timeout 2s;
 }
 
 location = /temporaman/collab {
@@ -136,6 +162,31 @@ location = /temporaman/websockify {
     proxy_read_timeout 86400;
     proxy_send_timeout 86400;
     proxy_buffering off;
+}
+
+include /etc/nginx/snippets/temporaman-midi.conf;
+
+location ^~ /temporaman/mobile-api/ {
+    auth_request /temporaman/_auth;
+    error_page 401 = @temporaman_mobile_unauthorized;
+    proxy_pass http://127.0.0.1:14507/;
+    proxy_set_header Host $http_host;
+    proxy_read_timeout 20s;
+    client_max_body_size 32k;
+    add_header Cache-Control "no-store" always;
+}
+
+location @temporaman_mobile_unauthorized {
+    default_type application/json;
+    return 401 '{"error":"Sign in to use mobile controls."}';
+}
+
+location ^~ /temporaman/mobile/ {
+    auth_request /temporaman/_auth;
+    error_page 401 = @temporaman_mobile_unauthorized;
+    alias /var/www/temporaman/mobile/;
+    add_header Cache-Control "no-cache" always;
+    add_header X-Content-Type-Options "nosniff" always;
 }
 
 location ^~ /temporaman/ {

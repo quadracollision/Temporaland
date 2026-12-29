@@ -20,6 +20,10 @@ app="${1:-}"
 arguments=()
 log_file=/dev/null
 process_match=name
+window_match=()
+window_has_pid=true
+web_title=
+lock_name="$app"
 case "$app" in
   audacity)
     process=audacity
@@ -35,7 +39,59 @@ case "$app" in
     process=hydrogen
     window_class=Hydrogen
     executable=/usr/bin/hydrogen
+    if [[ -x /usr/local/libexec/temporaman-hydrogen/hydrogen ]]; then
+      executable=/usr/local/libexec/temporaman-hydrogen/hydrogen
+    fi
     arguments=(-d pulseaudio --layout tabbed -n)
+    ;;
+  puredata)
+    process=pd
+    window_class='^PdWindow$'
+    window_has_pid=false
+    executable=/usr/bin/pd
+    log_file="$XDG_RUNTIME_DIR/temporaman-puredata.log"
+    arguments=(-alsa -alsaadd default -audioaddoutdev default -noadc -r 48000 -outchannels 2 -nrt)
+    ;;
+  jojobeans)
+    process=jojobeans
+    window_class=jojobeans
+    executable=/usr/local/bin/jojobeans
+    log_file="$XDG_RUNTIME_DIR/jojobeans.log"
+    export SDL_AUDIODRIVER=pulseaudio
+    export SDL_VIDEO_X11_WMCLASS=jojobeans
+    export JOJOBEANS_AUDIO_DIR=/srv/audacity-studio/imports
+    export JOJOBEANS_PROJECT_DIR=/srv/audacity-studio/projects/JoJoBeans
+    export JOJOBEANS_BROWSER_INPUTS=1
+    ;;
+  tape)
+    process_match=full
+    process_pattern=/usr/local/share/temporaman/temporatape/tape_editor.py
+    window_class=temporatape
+    executable="$process_pattern"
+    log_file="$XDG_RUNTIME_DIR/temporatape.log"
+    ;;
+  acid)
+    process=temporaman-acid
+    window_class=temporaman-acid
+    executable=/usr/local/bin/temporaman-acid
+    log_file="$XDG_RUNTIME_DIR/temporaman-acid.log"
+    export SDL_AUDIODRIVER=pulseaudio
+    export SDL_VIDEO_X11_WMCLASS=temporaman-acid
+    export ACID_IMPORT_DIR=/srv/audacity-studio/imports
+    export ACID_EXPORT_DIR=/srv/audacity-studio/exports
+    export ACID_BROWSER_INPUT=1
+    ;;
+  fm338)
+    process=fm338
+    window_class=fm338
+    executable=/usr/local/bin/fm338
+    log_file="$XDG_RUNTIME_DIR/fm338.log"
+    export SDL_AUDIODRIVER=pulseaudio
+    export SDL_RENDER_DRIVER=software
+    export SDL_VIDEO_X11_WMCLASS=fm338
+    mkdir -p /srv/audacity-studio/projects/FM338
+    arguments=(--project /srv/audacity-studio/projects/FM338/project.bin
+      --keymap /srv/audacity-studio/projects/FM338/keymap.bin)
     ;;
   sunvox)
     process=sunvox
@@ -66,6 +122,35 @@ case "$app" in
     window_class=TemporamanDownloader
     executable=/usr/local/libexec/temporaman-downloader
     ;;
+  vintage)
+    process=temporaman-vnt
+    window_class=TemporamanVintage
+    executable=/usr/local/libexec/temporaman-downloader
+    arguments=(--vintage)
+    log_file="$XDG_RUNTIME_DIR/temporaman-vintage.log"
+    ;;
+  drumgpt|synthgpt)
+    if [[ "$app" == drumgpt ]]; then
+      web_title=DrumGPT
+      url=https://fadr.com/drumgpt
+    else
+      web_title=Siren
+      url=https://fadr.com/siren
+    fi
+    process_match=full
+    # Reuse the original DrumGPT profile so existing Fadr logins carry over.
+    profile=/srv/audacity-studio/.config/temporaman-drumgpt
+    lock_name=fadr
+    process_pattern='chrome.*--user-data-dir=/srv/audacity-studio/[.]config/temporaman-drumgpt([[:space:]]|$)'
+    window_match=(--all)
+    window_class=Google-chrome
+    executable=/usr/bin/google-chrome-stable
+    log_file="$XDG_RUNTIME_DIR/temporaman-$app.log"
+    arguments=(--user-data-dir="$profile"
+      --password-store=basic --no-first-run --no-default-browser-check --disable-background-mode
+      --disable-dev-shm-usage --disable-gpu --renderer-process-limit=2
+      --window-size=1024,700 --new-window "$url")
+    ;;
   speech)
     window_class=TemporamanSpeech
     process_match=full
@@ -76,7 +161,7 @@ case "$app" in
       -e "$process_pattern")
     ;;
   *)
-    printf 'Usage: %s audacity|shuriken|hydrogen|sunvox|openrb|openrb-kit|figlib|downloader|speech\n' "$0" >&2
+    printf 'Usage: %s audacity|shuriken|hydrogen|puredata|jojobeans|tape|acid|fm338|sunvox|openrb|openrb-kit|figlib|downloader|vintage|drumgpt|synthgpt|speech\n' "$0" >&2
     exit 64
     ;;
 esac
@@ -86,7 +171,7 @@ if [[ ! -x "$executable" ]]; then
   exit 69
 fi
 
-exec 9>"$XDG_RUNTIME_DIR/open-$app.lock"
+exec 9>"$XDG_RUNTIME_DIR/open-$lock_name.lock"
 flock 9
 
 if [[ "$process_match" == full ]]; then
@@ -97,19 +182,29 @@ fi
 if [[ -n "$pids" ]]; then
   while IFS= read -r pid; do
     [[ -n "$pid" ]] || continue
+    window_pid=()
+    if "$window_has_pid"; then
+      window_pid=(--pid "$pid")
+    fi
     while IFS= read -r window; do
       [[ -n "$window" ]] || continue
+      if [[ -n "$web_title" ]]; then
+        title="$(xdotool getwindowname "$window" 2>/dev/null || true)"
+        [[ "$title" == *"$web_title"*Fadr* ]] || continue
+      fi
       if xprop -id "$window" WM_STATE 2>/dev/null | grep -q 'window state'; then
         xdotool windowmap "$window" 2>/dev/null || true
         xdotool windowactivate --sync "$window" 2>/dev/null || true
         printf 'focused\n'
         exit 0
       fi
-    done < <(xdotool search --pid "$pid" --class "$window_class" 2>/dev/null || true)
+    done < <(xdotool search "${window_match[@]}" "${window_pid[@]}" --class "$window_class" 2>/dev/null || true)
   done <<<"$pids"
 
-  printf 'running\n'
-  exit 0
+  if [[ -z "$web_title" ]]; then
+    printf 'running\n'
+    exit 0
+  fi
 fi
 
 cd /srv/audacity-studio/projects

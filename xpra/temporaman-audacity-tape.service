@@ -1,0 +1,14 @@
+[Unit]
+Description=Choose a TempTape track for Audacity audio
+After=audacity-studio.service
+
+[Service]
+Type=oneshot
+User=audacity-studio
+Group=audacity-studio
+Environment=HOME=/srv/audacity-studio
+Environment=DISPLAY=:100
+Environment=XDG_RUNTIME_DIR=/run/audacity-studio
+Environment=PULSE_SINK=studio
+ExecStart=/usr/local/libexec/temporaman-audacity-tape
+TimeoutStartSec=infinity

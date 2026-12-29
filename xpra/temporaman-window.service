@@ -1,0 +1,16 @@
+[Unit]
+Description=Temporaman mobile window geometry
+After=audacity-studio.service
+
+[Service]
+User=audacity-studio
+Group=audacity-studio
+Environment=DISPLAY=:100
+ExecStart=/usr/local/libexec/temporaman-window
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

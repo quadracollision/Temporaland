@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=DrumGPT
+Comment=Open the Fadr drum kit generator
+Exec=/usr/local/libexec/audacity-studio-open-app drumgpt
+TryExec=/usr/bin/google-chrome-stable
+Icon=audio-x-generic
+Terminal=false
+StartupNotify=false

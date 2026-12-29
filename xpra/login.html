@@ -3,81 +3,92 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Temporaman Shrine</title>
+  <script>
+try {
+  const touch = navigator.maxTouchPoints > 0 &&
+    (matchMedia('(pointer: coarse)').matches || navigator.userAgentData?.mobile || /Android|iPhone|iPad/.test(navigator.userAgent) ||
+     matchMedia('(max-width: 600px)').matches);
+  document.documentElement.classList.toggle('tm-touch-layout', touch);
+} catch (_) {}
+</script>
+<link rel="stylesheet" href="/temporaman/workspace.css?v=toolbar-clean-1">
+<title>Temporaman Shrine</title>
   <style>
-    html { min-height: 100%; }
     body {
       margin: 0;
       min-height: 100vh;
-      color: #000080;
-      background-color: #000066;
-      background-image:
-        radial-gradient(#fff 1px, transparent 1px),
-        radial-gradient(#00ffff 1px, transparent 1px);
-      background-position: 0 0, 17px 19px;
-      background-size: 31px 31px, 43px 43px;
       font: 13px Verdana, Arial, Helvetica, sans-serif;
     }
-    .page { width: 520px; max-width: calc(100% - 20px); margin: 38px auto 20px; }
-    .window { background: #c0c0c0; border: 3px outset #fff; box-shadow: 6px 6px 0 #000; }
-    .titlebar { padding: 4px 6px; color: #fff; background: #000080; font-weight: bold; letter-spacing: 1px; }
-    .content { padding: 18px 22px 20px; text-align: center; }
-    h1 { margin: 4px 0 2px; color: #ff00ff; font: bold 34px "Times New Roman", serif; text-shadow: 2px 2px #ffff00; }
-    hr { height: 2px; border: 0; border-top: 2px groove #fff; }
-    .notice { margin: 14px auto; padding: 7px; color: #000; background: #ffffcc; border: 2px inset #fff; text-align: left; }
-    form { width: 300px; max-width: 100%; margin: 18px auto 6px; }
-    label { display: block; margin-bottom: 5px; color: #000; font-weight: bold; }
-    input { width: 100%; box-sizing: border-box; padding: 5px; color: #000; background: #fff; border: 2px inset #fff; font: 14px "Courier New", monospace; }
-    input[aria-invalid="true"] { outline: 2px solid #cc0000; }
-    button { margin-top: 10px; padding: 5px 18px; color: #000; background: #c0c0c0; border: 2px outset #fff; font: bold 13px Verdana, Arial, sans-serif; cursor: pointer; }
-    button:active { border-style: inset; }
-    #error { min-height: 18px; margin: 10px 0 0; color: #cc0000; font-weight: bold; }
-    body.studio-mode { background: #11131a; color: #fff; overflow: hidden; }
-    .studio-bar { height: 48px; display: flex; align-items: center; gap: 10px; padding: 0 14px; box-sizing: border-box; background: #171a23; border-bottom: 1px solid #343b4d; }
-    .studio-brand { margin-right: auto; font-weight: bold; }
-    .studio-button { padding: 8px 12px; color: #fff; background: #7c5cff; border: 0; border-radius: 8px; text-decoration: none; font: bold 14px system-ui, sans-serif; cursor: pointer; }
-    .studio-button.audio-on { background: #16845b; }
-    .studio-frame { display: block; width: 100%; height: calc(100vh - 48px); border: 0; }
+    body.login-mode {
+      display: grid;
+      place-items: center;
+      min-height: 100dvh;
+      color: #fff;
+      background: #141414 url("https://f4.bcbits.com/img/0015575259_10.jpg") center / min(85vw, 76vh, 680px) auto no-repeat;
+    }
+    .login-card {
+      width: min(22rem, calc(100% - 2rem));
+      box-sizing: border-box;
+      transform: translateY(150px);
+      padding: 1.25rem;
+      border: 1px solid #ffffff40;
+      background: #161616eb;
+    }
+    .login-card h1 { margin: 0 0 .85rem; font-size: 1.1rem; }
+    #login { display: flex; flex-wrap: wrap; gap: .5rem; }
+    #login input, #login button {
+      box-sizing: border-box;
+      min-height: 42px;
+      padding: .5rem .65rem;
+      border: 1px solid #bbb;
+      background: #fff;
+      color: #111;
+      font: 1rem system-ui, sans-serif;
+    }
+    #login input { flex: 1 1 8rem; min-width: 0; }
+    #login button { cursor: pointer; }
+    #login :focus-visible { outline: 2px solid #b5c9ff; outline-offset: 2px; }
+    #login input[aria-invalid="true"] { border-color: #ff9898; }
+    #error { margin: .65rem 0 0; color: #ffc2c2; }
+    #error:empty { margin: 0; }
   </style>
 </head>
-<body>
-  <div class="page">
-    <div class="window">
-      <div class="titlebar">Temporaman Shrine</div>
-      <main class="content">
-        <h1>Temporaman Shrine</h1>
-        <hr>
-        <form id="login">
-          <input id="password" name="password" type="password" autocomplete="current-password" aria-label="Password" required autofocus>
-          <button type="submit">Temporaman Shrine</button>
-        </form>
-        <p id="error" role="alert"></p>
-      </main>
-    </div>
-  </div>
-  <script src="/temporaman/collab.js?v=20261120-exports-first"></script>
+<body class="login-mode">
+  <main class="login-card">
+    <h1>Temporaman Shrine</h1>
+    <form id="login">
+      <input id="password" name="password" type="password" autocomplete="current-password"
+        placeholder="Password" aria-label="Password" aria-describedby="error" required>
+      <button type="submit">Log in</button>
+    </form>
+    <p id="error" role="alert"></p>
+  </main>
+  <script src="/temporaman/collab.js?v=toolbar-clean-1"></script>
   <script src="/temporaman/audio-input.js?v=studio-1"></script>
+  <script src="/temporaman/work-view.js?v=toolbar-clean-1"></script>
   <script>
-    function openStudio(audioContext) {
-      document.title = 'Temporaman Shrine';
-      history.replaceState(null, '', '/temporaman/shrine.html');
-      document.body.className = 'studio-mode';
+    function openStudio(audioContext, workMode, workspace) {
+      document.title = workMode ? 'Google' : 'Temporaman Shrine';
+      history.replaceState(null, '', workspace);
+      document.body.className = 'tm-workspace';
       document.body.innerHTML = `
-        <div class="studio-bar">
-          <span class="studio-brand">Temporaman Shrine</span>
-          <button class="studio-button audio-on" id="audio" type="button">&#128266; Listening</button>
+        <div class="tm-toolbar">
+          <span class="tm-brand">Temporaman Shrine</span>
+          <button class="tm-toolbar-button audio-on" id="audio" type="button">&#128266; Listening</button>
         </div>
-        <iframe class="studio-frame" title="Audacity workspace" src="/temporaman/vnc.html?autoconnect=true&resize=remote&path=temporaman/websockify&view_only=false"></iframe>`;
+        <iframe class="tm-workspace-frame" title="Audacity workspace" data-src="/temporaman/vnc.html?autoconnect=true&resize=remote&path=temporaman/websockify&view_only=false"></iframe>`;
 
       let socket, reconnectTimer = 0, reconnectDelay = 500;
       let nextStart = 0, audioWanted = true;
       const button = document.querySelector('#audio');
-      window.TemporamanCollab.mount({iframe: document.querySelector('.studio-frame'), bar: document.querySelector('.studio-bar')});
-      window.TemporamanAudioInput?.mount(document.querySelector('.studio-bar'));
+      const iframe = document.querySelector('.tm-workspace-frame');
+      const bar = document.querySelector('.tm-toolbar');
+      window.TemporamanCollab.mount({iframe, bar, fullscreenTouchModes:true});
+      window.TemporamanAudioInput?.mount(bar);
       const connect = async () => {
         if (!audioWanted || (socket && socket.readyState < 2)) return;
         await audioContext.resume().catch(() => {});
-        if (!audioWanted) return;
+        if (!audioWanted || (socket && socket.readyState < 2)) return;
         const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
         const candidate = new WebSocket(`${scheme}//${location.host}/temporaman/audio`);
         socket = candidate;
@@ -123,7 +134,7 @@
           reconnectDelay = Math.min(5000, reconnectDelay * 1.7);
         };
       };
-      button.addEventListener('click', async () => {
+      async function toggleListening() {
         if (audioWanted) {
           audioWanted = false;
           clearTimeout(reconnectTimer);
@@ -133,9 +144,9 @@
             socket.close();
             socket = null;
           }
-          await audioContext.suspend();
           button.textContent = '\ud83d\udd07 Muted';
           button.classList.remove('audio-on');
+          await audioContext.suspend().catch(() => {});
         } else {
           audioWanted = true;
           reconnectDelay = 500;
@@ -144,8 +155,13 @@
           button.classList.add('audio-on');
           await connect();
         }
-      });
+      }
+      button.addEventListener('click', toggleListening);
       window.addEventListener('online', () => { if (audioWanted && !socket) connect(); });
+      if (workMode) window.TemporamanWorkView.mount({
+        iframe, bar, toggleListening,
+        isListening: () => audioWanted,
+      });
       connect();
     }
 
@@ -170,14 +186,24 @@
       try {
         response = await fetch('/temporaman/api/login', {method: 'POST', body});
       } catch (_) {
-        passwordInput.setAttribute('aria-invalid', 'true');
+        if (audioContext) audioContext.close().catch(() => {});
+        error.textContent = 'Could not connect. Try again.';
         return;
       }
       if (response.ok) {
-        if (audioContext) openStudio(audioContext);
-        else location.replace('/temporaman/shrine.html');
+        const workMode = response.headers.get('X-Temporaman-Mode') === 'work';
+        try {
+          if (workMode) sessionStorage.setItem('temporaman-work-mode', '1');
+          else sessionStorage.removeItem('temporaman-work-mode');
+        } catch (_) {
+          // The current login can still open the workspace when storage is blocked.
+        }
+        const workspace = workMode ? '/temporaman/workspace.html' : '/temporaman/shrine.html';
+        if (audioContext) openStudio(audioContext, workMode, workspace);
+        else location.replace(workspace);
       } else {
-        if (audioContext) await audioContext.close();
+        if (audioContext) audioContext.close().catch(() => {});
+        error.textContent = response.status === 401 ? 'Incorrect password.' : 'Could not log in. Try again.';
         passwordInput.value = '';
         passwordInput.setAttribute('aria-invalid', 'true');
         passwordInput.focus();

@@ -1,0 +1,153 @@
+--- a/crates/orb-ui/Cargo.toml
++++ b/crates/orb-ui/Cargo.toml
+@@ -23,6 +23,7 @@
+ app = ["dep:eframe"]
+ 
+ [dependencies]
++tempfile = "3.27.0"
+ orb-engine = { path = "../orb-engine" }
+ # The player the panel drives (task-045) and its audio output.
+ orb-player = { path = "../orb-player" }
+@@ -55,7 +56,6 @@
+ orb-ui-art = { path = "../orb-ui-art" }
+ # The gated tests' external inputs (task-121).
+ orb-testkit = { path = "../orb-testkit" }
+-tempfile = "3.27.0"
+ 
+ [build-dependencies]
+ embed-resource = "3"
+--- a/crates/orb-ui/src/menu.rs
++++ b/crates/orb-ui/src/menu.rs
+@@ -41,6 +41,9 @@
+ use crate::session;
+ use crate::shortcuts;
+ 
++#[path = "tape_export.rs"]
++mod tape_export;
++
+ /// The height of the menu bar in points.
+ pub const MENU_H: f32 = 22.0;
+ 
+@@ -73,6 +76,7 @@
+     Save,
+     SaveAs,
+     Export,
++    ExportTape,
+     /// File > Info: the current song's information window.
+     Info,
+     /// Help > Keyboard Shortcuts.
+@@ -817,30 +821,13 @@
+             self.fail("An export is still running.");
+             return;
+         }
+-        let song = self.song_bytes().and_then(|bytes| {
+-            let parsed = rbs::Song::parse(&bytes).map_err(|e| e.to_string())?;
+-            let mut song = orb_engine::load::convert(&parsed).map_err(|e| format!("{e:?}"))?;
+-            // the kit that plays, whatever the name says (a mod that was not found keeps its
+-            // name in the song)
+-            if matches!(self.doc.kit, Kit::Standard) {
+-                song.mod_name = STANDARD.into();
+-            }
+-            Ok(song)
+-        });
+-        let song = match song {
+-            Ok(s) => s,
++        let (song, mods) = match self.export_source() {
++            Ok(source) => source,
+             Err(e) => {
+                 self.fail(e);
+                 return;
+             }
+         };
+-        let mods = ModOpts {
+-            mod_file: match &self.doc.kit {
+-                Kit::Mod(p) => Some(p.clone()),
+-                Kit::Standard => None,
+-            },
+-            ..ModOpts::default()
+-        };
+         let out = path.to_path_buf();
+         let label = self.doc.name();
+         let (tx, rx) = std::sync::mpsc::channel();
+@@ -865,6 +852,51 @@
+         });
+     }
+ 
++    fn export_source(&mut self) -> Result<(orb_engine::song::Song, ModOpts), String> {
++        let song = self.song_bytes().and_then(|bytes| {
++            let parsed = rbs::Song::parse(&bytes).map_err(|e| e.to_string())?;
++            let mut song = orb_engine::load::convert(&parsed).map_err(|e| format!("{e:?}"))?;
++            // the kit that plays, whatever the name says (a mod that was not found keeps its
++            // name in the song)
++            if matches!(self.doc.kit, Kit::Standard) {
++                song.mod_name = STANDARD.into();
++            }
++            Ok(song)
++        })?;
++        let mods = ModOpts {
++            mod_file: match &self.doc.kit {
++                Kit::Mod(p) => Some(p.clone()),
++                Kit::Standard => None,
++            },
++            ..ModOpts::default()
++        };
++        Ok((song, mods))
++    }
++
++    fn export_tape_inner(&mut self) {
++        if self.exporting() {
++            self.fail("An export is still running.");
++            return;
++        }
++        let (song, mods) = match self.export_source() {
++            Ok(source) => source,
++            Err(e) => {
++                self.fail(e);
++                return;
++            }
++        };
++        let name = self.doc.name();
++        let (tx, rx) = std::sync::mpsc::channel();
++        std::thread::spawn(move || {
++            let _ = tx.send(tape_export::stems(&name, song, mods));
++        });
++        self.status = Some("Rendering stems for Temporatape ...".into());
++        self.export = Some(Job {
++            rx,
++            path: PathBuf::from("stems to Temporatape"),
++        });
++    }
++
+     /// Takes the result of a running export.
+     pub fn poll_export(&mut self, ctx: &Context) {
+         let Some(job) = &self.export else {
+@@ -978,7 +1010,7 @@
+         if self.is_plugin()
+             && matches!(
+                 cmd,
+-                Cmd::Save | Cmd::SaveAs | Cmd::Export | Cmd::KeyHelp | Cmd::SetKeyMode(_)
++                Cmd::Save | Cmd::SaveAs | Cmd::Export | Cmd::ExportTape | Cmd::KeyHelp | Cmd::SetKeyMode(_)
+             )
+         {
+             return;
+@@ -998,6 +1030,7 @@
+                     );
+                 }
+             }
++            Cmd::ExportTape => self.action(Self::export_tape_inner),
+             Cmd::Info => self.show_info(),
+             Cmd::KeyHelp => self.show_key_help(),
+             Cmd::PluginUsage => {
+@@ -1265,6 +1298,12 @@
+                 *cmd = Some(Cmd::Export);
+                 ui.close();
+             }
++            if tape_export::available()
++                && ui.add_enabled(!self.exporting(), egui::Button::new("Send stems to Tape")).clicked()
++            {
++                *cmd = Some(Cmd::ExportTape);
++                ui.close();
++            }
+         });
+         ui.menu_button("Mods", |ui| {
+             let (std_on, checked) = match &self.mod_list {

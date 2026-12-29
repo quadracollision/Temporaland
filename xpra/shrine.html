@@ -1,12 +1,30 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Temporaman Shrine</title><style>
-html,body{height:100%;margin:0;overflow:hidden;background:#11131a;font:14px system-ui,sans-serif}.bar{height:48px;display:flex;align-items:center;gap:10px;padding:0 14px;background:#171a23;color:#fff;border-bottom:1px solid #343b4d;box-sizing:border-box}.brand{font-weight:800;margin-right:auto}.button{color:#fff;background:#7c5cff;border:0;border-radius:8px;padding:8px 12px;text-decoration:none;font:700 14px system-ui,sans-serif;cursor:pointer}.button.audio-on{background:#16845b}.button:disabled{opacity:.65;cursor:wait}iframe{width:100%;height:calc(100% - 48px);border:0;display:block}
-</style></head><body><div class="bar"><span class="brand">Temporaman Shrine</span><button class="button audio-on" id="audio" type="button">&#128260; Connecting&hellip;</button></div>
-<iframe title="Audacity workspace" src="/temporaman/vnc.html?autoconnect=true&resize=remote&path=temporaman/websockify&view_only=false"></iframe>
-<script src="/temporaman/collab.js?v=20261120-exports-first"></script><script src="/temporaman/audio-input.js?v=studio-1"></script><script>
-window.TemporamanCollab.mount({iframe:document.querySelector('iframe'),bar:document.querySelector('.bar')});
-window.TemporamanAudioInput?.mount(document.querySelector('.bar'));
+<script>
+try {
+  const touch = navigator.maxTouchPoints > 0 &&
+    (matchMedia('(pointer: coarse)').matches || navigator.userAgentData?.mobile || /Android|iPhone|iPad/.test(navigator.userAgent) ||
+     matchMedia('(max-width: 600px)').matches);
+  document.documentElement.classList.toggle('tm-touch-layout', touch);
+} catch (_) {}
+</script>
+<link rel="stylesheet" href="/temporaman/workspace.css?v=toolbar-clean-1">
+<title>Temporaman Shrine</title><script>
+const workMode = (() => {
+  if (location.pathname !== '/temporaman/workspace.html') return false;
+  try {
+    return sessionStorage.getItem('temporaman-work-mode') === '1';
+  } catch (_) {
+    return false;
+  }
+})();
+if (workMode) document.title = 'Google';
+</script></head><body class="tm-workspace"><div class="tm-toolbar"><span class="tm-brand">Temporaman Shrine</span><button class="tm-toolbar-button audio-on" id="audio" type="button">&#128260; Connecting&hellip;</button></div>
+<iframe class="tm-workspace-frame" title="Audacity workspace" data-src="/temporaman/vnc.html?autoconnect=true&resize=remote&path=temporaman/websockify&view_only=false"></iframe>
+<script src="/temporaman/collab.js?v=toolbar-clean-1"></script><script src="/temporaman/audio-input.js?v=studio-2"></script><script src="/temporaman/midi-input.js?v=2"></script><script src="/temporaman/work-view.js?v=toolbar-clean-1"></script><script>
+window.TemporamanCollab.mount({iframe:document.querySelector('iframe'),bar:document.querySelector('.tm-toolbar'),fullscreenTouchModes:true});
+window.TemporamanAudioInput?.mount(document.querySelector('.tm-toolbar'));
+window.TemporamanMidiInput?.mount(document.querySelector('.tm-toolbar'));
 let audioContext, audioSocket, nextStart = 0, audioWanted = true;
 let audioReconnectTimer = 0, audioReconnectDelay = 500;
 const audioButton = document.querySelector('#audio');
@@ -84,18 +102,17 @@ async function connectAudio() {
     scheduleAudioReconnect();
   };
 }
-audioButton.addEventListener('click', async () => {
-  if (audioWanted && (!audioContext || audioContext.state !== 'running')) {
-    await connectAudio();
-    if (audioContext) await audioContext.resume().catch(() => {});
-    return;
-  }
+async function toggleListening() {
   if (audioWanted) { stopAudio(); return; }
   audioWanted = true;
   audioReconnectDelay = 500;
   audioButton.textContent = '\ud83d\udd04 Connecting\u2026';
   audioButton.classList.add('audio-on');
   await connectAudio();
+}
+audioButton.addEventListener('click', () => {
+  if (audioWanted && (!audioContext || audioContext.state !== 'running')) connectAudio();
+  else toggleListening();
 });
 window.addEventListener('online', () => { if (audioWanted) scheduleAudioReconnect(); });
 async function unlockAudio() {
@@ -110,6 +127,12 @@ document.addEventListener('touchend', unlockAudio, {passive:true});
 document.addEventListener('keydown', unlockAudio);
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) unlockAudio();
+});
+if (workMode) window.TemporamanWorkView.mount({
+  iframe: document.querySelector('iframe'),
+  bar: document.querySelector('.tm-toolbar'),
+  toggleListening,
+  isListening: () => audioWanted,
 });
 connectAudio();
 </script></body></html>

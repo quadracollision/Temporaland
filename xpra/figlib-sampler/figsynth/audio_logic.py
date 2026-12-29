@@ -424,6 +424,17 @@ class AudioLogicMixin:
                          args=(path, notes, cache_key, arpeggiate,
                                export_loops), daemon=True).start()
 
+    def send_sample_to(self, target=None):
+        helper = os.environ.get("TEMP_SUITE_SEND", "/usr/local/libexec/temporaman-send-sample")
+        command = [helper, "--source", "figsynth"]
+        if target:
+            command += ["--target", target]
+        try:
+            subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError as error:
+            self.status.set(f"Could not send sample: {error}")
+
     def send_to_tape(self):
         if self._export_busy:
             self.status.set("A sample is already being saved.")

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Vintage Obscura
+Comment=Browse vintage tracks, preview audio, and send it to the downloader
+Exec=/usr/local/libexec/audacity-studio-open-app vintage
+Icon=audio-x-generic
+Terminal=false
+StartupNotify=false

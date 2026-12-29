@@ -1,26 +1,459 @@
 (() => {
-  const STYLE = `
-    .tm-collab-button{color:#fff;background:#303647;border:0;border-radius:8px;padding:8px 12px;font:700 14px system-ui,sans-serif;cursor:pointer}
-    .tm-collab-button:disabled{cursor:not-allowed;opacity:.65}.tm-collab-button.tm-control-self{background:#16845b}
-    .tm-control-status{padding:5px 8px;color:#d8deeb;background:#10121a;border:1px solid #343b4d;border-radius:6px;font:600 12px system-ui,sans-serif;white-space:nowrap}
-    .tm-panel{box-sizing:border-box;position:fixed;z-index:9000;top:48px;right:0;bottom:0;width:min(340px,100vw);display:none;flex-direction:column;background:#171a23;color:#f5f5f7;border-left:1px solid #343b4d;font:14px system-ui,sans-serif}
-    .tm-panel.tm-open{display:flex}.tm-panel *{box-sizing:border-box}.tm-panel-head{padding:14px;border-bottom:1px solid #343b4d}.tm-panel h2{margin:0 0 10px;font-size:18px}.tm-profile{display:grid;grid-template-columns:1fr 42px auto;gap:7px}.tm-profile input[type=text]{min-width:0;padding:8px;color:#fff;background:#10121a;border:1px solid #4b5368;border-radius:6px;font:inherit}.tm-profile input[type=color]{width:42px;height:36px;padding:2px;background:#10121a;border:1px solid #4b5368;border-radius:6px}.tm-profile button,.tm-send{padding:8px 11px;color:#fff;background:#7c5cff;border:0;border-radius:6px;font-weight:700;cursor:pointer}
-    .tm-users{padding:8px 14px;border-bottom:1px solid #343b4d;color:#b8c0d4;font-size:13px}.tm-user{display:inline-flex;align-items:center;gap:5px;margin:3px 8px 3px 0}.tm-dot{width:9px;height:9px;border-radius:50%}.tm-controller-badge{padding:1px 4px;color:#fff;background:#16845b;border-radius:3px;font-size:10px;font-weight:800;text-transform:uppercase}
-    .tm-messages{flex:1;overflow:auto;padding:12px 14px}.tm-message{margin:0 0 12px;overflow-wrap:anywhere}.tm-message-meta{margin-bottom:2px;font-size:12px;color:#9fa8bc}.tm-message-name{font-weight:800}.tm-message-body{color:#fff;white-space:pre-wrap}
-    .tm-chat-form{display:flex;gap:7px;padding:12px;border-top:1px solid #343b4d}.tm-chat-form input{min-width:0;flex:1;padding:9px;color:#fff;background:#10121a;border:1px solid #4b5368;border-radius:6px;font:16px system-ui,sans-serif}
-    .tm-upload-dialog{position:fixed;z-index:10000;inset:0;display:none;place-items:center;background:#0009;color:#fff;font:14px system-ui,sans-serif}.tm-upload-dialog.tm-open{display:grid}.tm-upload-card{width:min(360px,calc(100vw - 32px));padding:22px;background:#171a23;border:1px solid #4b5368;border-radius:10px;box-shadow:0 16px 50px #000}.tm-upload-card h2{margin:0 0 8px}.tm-upload-card p{color:#c6ccda}.tm-upload-file{position:absolute;width:1px;height:1px;overflow:hidden;opacity:0;clip:rect(0 0 0 0)}.tm-upload-actions{display:flex;gap:8px;margin-top:16px}.tm-upload-actions button,.tm-upload-actions label{display:inline-block;padding:9px 13px;color:#fff;background:#7c5cff;border:0;border-radius:6px;font-weight:700;cursor:pointer}.tm-upload-actions .tm-upload-cancel{background:#303647}.tm-upload-actions .tm-disabled{pointer-events:none;opacity:.65}
-    .tm-download-dialog{position:fixed;z-index:10010;inset:0;display:none;place-items:center;background:#0009;color:#fff;font:14px system-ui,sans-serif}.tm-download-dialog.tm-open{display:grid}.tm-download-card{width:min(680px,calc(100vw - 32px));max-height:min(650px,calc(100vh - 40px));display:flex;flex-direction:column;padding:22px;background:#171a23;border:1px solid #4b5368;border-radius:10px;box-shadow:0 16px 50px #000}.tm-download-head{display:flex;align-items:center;gap:12px}.tm-download-head h2{margin:0;flex:1}.tm-download-close{padding:7px 11px;color:#fff;background:#303647;border:0;border-radius:6px;font-weight:700;cursor:pointer}.tm-download-note{margin:8px 0;color:#c6ccda}.tm-download-files{overflow:auto;border:1px solid #343b4d;border-radius:7px}.tm-download-section{position:sticky;top:0;z-index:1;padding:7px 10px;color:#fff;background:#303647;border-bottom:1px solid #4b5368;font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.06em}.tm-download-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:12px;padding:9px 10px;border-bottom:1px solid #2d3240}.tm-download-row:last-child{border-bottom:0}.tm-download-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tm-download-meta{color:#9fa8bc;font-size:12px}.tm-download-save{padding:7px 10px;color:#fff;background:#7c5cff;border-radius:6px;text-decoration:none;font-weight:700}.tm-download-empty{padding:18px;color:#c6ccda}
-    .tm-control-dialog{position:fixed;z-index:10020;right:18px;top:66px;display:none;width:min(360px,calc(100vw - 36px));padding:18px;color:#fff;background:#171a23;border:1px solid #68738d;border-radius:10px;box-shadow:0 12px 38px #000b;font:14px system-ui,sans-serif}.tm-control-dialog.tm-open{display:block}.tm-control-dialog h2{margin:0 0 7px;font-size:17px}.tm-control-dialog p{margin:0;color:#cbd1df}.tm-control-requester{font-weight:800}.tm-control-actions{display:flex;gap:8px;margin-top:14px}.tm-control-actions button{padding:9px 13px;color:#fff;background:#7c5cff;border:0;border-radius:6px;font-weight:700;cursor:pointer}.tm-control-actions .tm-control-keep{background:#303647}
-    .tm-cursor-layer,.tm-input-blocker{position:fixed;z-index:8500;pointer-events:none;overflow:hidden}.tm-input-blocker{z-index:8400;display:none;pointer-events:auto;cursor:not-allowed}.tm-cursor{position:absolute;left:0;top:0;will-change:transform;filter:drop-shadow(1px 2px 1px #0008)}.tm-cursor-shape{width:0;height:0;border-left:8px solid transparent;border-right:8px solid transparent;border-bottom:20px solid var(--cursor-color);transform:rotate(-35deg);transform-origin:center}.tm-cursor-label{display:inline-block;margin:1px 0 0 10px;padding:2px 5px;color:#fff;background:var(--cursor-color);border-radius:4px;font:bold 11px system-ui,sans-serif;white-space:nowrap}
-    @media(min-width:601px){body.tm-chat-open iframe{width:calc(100% - 340px)}}
-    @media(max-width:600px){.tm-panel{width:100vw}.tm-collab-button{padding:8px}.tm-control-status{display:none}.tm-control-label{display:none}}
-  `;
 
-  function mount({iframe, bar, exclusiveControl = true}) {
+
+  function desktopView(iframe, cursorLayer, blocker, bar, touchLayout, fullscreenTouchModes, queueCursor) {
+    const viewport = document.createElement('div');
+    viewport.className = 'tm-desktop-viewport';
+    const layer = document.createElement('div');
+    layer.className = 'tm-desktop-layer';
+    iframe.before(viewport);
+    viewport.append(layer);
+    layer.append(iframe, cursorLayer, blocker);
+
+    function makeButton(label) {
+      const button = document.createElement('button');
+      button.className = 'tm-collab-button';
+      button.type = 'button';
+      button.textContent = label;
+      return button;
+    }
+    const focusButton = makeButton('Focus window');
+    focusButton.classList.add('tm-focus-window');
+    focusButton.hidden = !touchLayout;
+    const fullscreenButton = makeButton('Full screen');
+    fullscreenButton.classList.add('tm-fullscreen-button');
+    fullscreenButton.setAttribute('aria-pressed', 'false');
+    bar.append(fullscreenButton);
+    const actions = document.createElement('div');
+    actions.className = 'tm-focus-actions';
+    actions.id = 'tm-fullscreen-actions';
+    const fitButton = makeButton('Fit');
+    const fillButton = makeButton('Fill');
+    const keyboardButton = makeButton('Keyboard');
+    keyboardButton.hidden = !touchLayout;
+    const touchButton = makeButton('Direct touch');
+    touchButton.hidden = !fullscreenTouchModes || navigator.maxTouchPoints === 0;
+    touchButton.title = 'Switch between direct touch and trackpad';
+    touchButton.setAttribute('aria-pressed', 'false');
+    const localCursor = document.createElement('span');
+    localCursor.className = 'tm-trackpad-cursor';
+    localCursor.textContent = '➤';
+    localCursor.setAttribute('aria-hidden', 'true');
+    localCursor.hidden = true;
+    layer.append(localCursor);
+    const exitButton = makeButton('Exit full screen');
+    exitButton.classList.add('tm-exit-fullscreen');
+    const controlsButton = makeButton('⋯');
+    controlsButton.classList.add('tm-focus-controls-toggle');
+    controlsButton.setAttribute('aria-controls', actions.id);
+    actions.append(focusButton, fitButton, fillButton, touchButton, keyboardButton, exitButton);
+    viewport.append(actions, controlsButton);
+
+    let scale = 1, left = 0, top = 0;
+    let gesture, consumed = false, frameDocument;
+    let fullscreenMode, focusSession, focusTimer, windowRect;
+    let fill = false, viewZoom = 1, panX = .5, panY = .5, camera;
+    let nativeFocus = false;
+    let trackpad = false, finger, pointer;
+    const historyKey = 'temporamanWindowFocus';
+    const root = document.documentElement;
+    function sourceRegion(rect, width, height) {
+      if (!rect) return {x:0, y:0, width, height};
+      const regions = [rect, ...(rect.popups || [])].filter(r => r && r.width > 0 && r.height > 0);
+      const x = Math.max(0, Math.min(...regions.map(r => r.x)));
+      const y = Math.max(0, Math.min(...regions.map(r => r.y)));
+      const right = Math.min(width, Math.max(...regions.map(r => r.x + r.width)));
+      const bottom = Math.min(height, Math.max(...regions.map(r => r.y + r.height)));
+      return right > x && bottom > y ? {x, y, width:right-x, height:bottom-y} : {x:0,y:0,width,height};
+    }
+    function position(nextScale, nextLeft, nextTop) {
+      scale = nextScale;
+      left = Math.max(viewport.clientWidth * (1 - scale), Math.min(0, nextLeft));
+      top = Math.max(viewport.clientHeight * (1 - scale), Math.min(0, nextTop));
+      layer.style.transform = scale === 1 ? '' : `translate(${left}px,${top}px) scale(${scale})`;
+    }
+
+    function fitWindow(rect) {
+      const canvas = frameDocument?.querySelector('#noVNC_container canvas');
+      if (touchLayout && fullscreenMode && canvas?.width && canvas.height) {
+        // Keep the phone's local VNC viewport in framebuffer coordinates.
+        // Rotation/keyboard changes then affect only this camera, not the Linux desktop.
+        const width = `${canvas.width}px`, height = `${canvas.height}px`;
+        if (layer.style.width !== width || layer.style.height !== height) {
+          layer.style.width = width;
+          layer.style.height = height;
+          requestAnimationFrame(() => { if (fullscreenMode) fitWindow(windowRect); });
+        }
+      }
+      const image = canvas?.getBoundingClientRect();
+      if (!canvas?.width || !canvas.height || !image.width || !image.height) {
+        camera = undefined;
+        layer.style.clipPath = '';
+        position(scale, left, top);
+        return;
+      }
+      const factorX = image.width / canvas.width;
+      const factorY = image.height / canvas.height;
+      const region = sourceRegion(rect, canvas.width, canvas.height);
+      const x = image.left + region.x * factorX;
+      const y = image.top + region.y * factorY;
+      const right = x + region.width * factorX;
+      const bottom = y + region.height * factorY;
+      const width = right - x, height = bottom - y;
+      if (width <= 0 || height <= 0) return fitWindow(null);
+
+      const zoomX = viewport.clientWidth / width, zoomY = viewport.clientHeight / height;
+      const base = fill ? Math.max(zoomX, zoomY) : Math.min(zoomX, zoomY);
+      const zoom = base * viewZoom;
+      const gapX = viewport.clientWidth - width * zoom, gapY = viewport.clientHeight - height * zoom;
+      const centeredX = (gapX < 0 ? gapX * panX : gapX / 2) - x * zoom;
+      const centeredY = (gapY < 0 ? gapY * panY : gapY / 2) - y * zoom;
+      layer.style.clipPath = `inset(${y}px ${layer.clientWidth - right}px ${layer.clientHeight - bottom}px ${x}px)`;
+      layer.style.transform = `translate(${centeredX}px,${centeredY}px) scale(${zoom})`;
+      camera = {x,y,width,height,base,zoom,left:centeredX,top:centeredY};
+      fitButton.setAttribute('aria-pressed', String(!fill && viewZoom === 1));
+      fillButton.setAttribute('aria-pressed', String(fill && viewZoom === 1));
+    }
+
+    async function followWindow(session) {
+      if (!document.hidden) {
+        try {
+          const request = new AbortController();
+          const abort = () => request.abort();
+          session.signal.addEventListener('abort', abort, {once:true});
+          const timeout = window.setTimeout(abort, 2500);
+          let response, rect;
+          try {
+            response = await fetch('/temporaman/active-window', {cache:'no-store', signal:request.signal});
+            rect = response.ok ? await response.json() : null;
+          }
+          finally {clearTimeout(timeout);session.signal.removeEventListener('abort', abort);}
+          if (focusSession !== session) return;
+          if (response.ok) {
+            if (windowRect?.id && rect?.id && windowRect.id !== rect.id) {
+              viewZoom = 1;panX = panY = .5;fill = false;
+            }
+            windowRect = rect;
+          }
+        } catch (_) {
+          if (focusSession !== session) return;
+          // Keep the last usable view during a transient connection failure.
+        }
+        fitWindow(windowRect);
+      }
+      if (focusSession === session)
+        focusTimer = window.setTimeout(() => followWindow(session), 500);
+    }
+
+    function fullscreenElement() {
+      return document.fullscreenElement || document.webkitFullscreenElement;
+    }
+
+    function exitNativeFullscreen() {
+      if (fullscreenElement() !== root) return;
+      if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
+      else document.webkitExitFullscreen?.();
+    }
+
+    function showControls(visible) {
+      actions.hidden = !visible;
+      controlsButton.setAttribute('aria-expanded', String(visible));
+      const label = visible ? 'Hide fullscreen controls' : 'Show fullscreen controls';
+      controlsButton.setAttribute('aria-label', label);
+      controlsButton.title = label;
+    }
+
+    function setFullscreenView(mode) {
+      focusSession?.abort();
+      focusSession = undefined;
+      window.clearTimeout(focusTimer);
+      windowRect = undefined;
+      fullscreenMode = mode;
+      finger = pointer = undefined;
+      localCursor.hidden = true;
+      gesture = undefined;
+      consumed = false;
+      fill = false;
+      viewZoom = 1;
+      panX = panY = .5;
+      fitButton.hidden = !touchLayout;
+      fillButton.hidden = !touchLayout;
+      focusButton.textContent = mode === 'window' ? 'Show desktop' : 'Focus window';
+      showControls(!(touchLayout && mode === 'window'));
+      fitWindow(null);
+      if (mode === 'window') {
+        focusSession = new AbortController();
+        followWindow(focusSession);
+      }
+    }
+
+    function startFullscreen(mode, requestFullscreen) {
+      if (fullscreenMode) return;
+      // Preserve the noVNC iframe dimensions so fullscreen only changes this viewer.
+      layer.style.width = `${layer.clientWidth}px`;
+      layer.style.height = `${layer.clientHeight}px`;
+      document.body.classList.add('tm-workspace-fullscreen');
+      frameDocument?.documentElement.classList.add('tm-workspace-fullscreen');
+      fullscreenButton.setAttribute('aria-pressed', 'true');
+      setFullscreenView(mode);
+      if (requestFullscreen) {
+        try {
+          const request = root.requestFullscreen
+            ? root.requestFullscreen({navigationUI:'hide'}) : root.webkitRequestFullscreen?.();
+          request?.then(() => {
+            if (!fullscreenMode) exitNativeFullscreen();
+          }).catch(() => {});
+        } catch (_) {}
+      }
+    }
+
+    function stopFullscreen(goBack) {
+      if (!fullscreenMode) return;
+      focusSession?.abort();
+      fullscreenMode = focusSession = undefined;
+      nativeFocus = false;
+      window.clearTimeout(focusTimer);
+      windowRect = gesture = undefined;
+      finger = pointer = undefined;
+      localCursor.hidden = true;
+      consumed = false;
+      document.body.classList.remove('tm-workspace-fullscreen');
+      frameDocument?.documentElement.classList.remove('tm-workspace-fullscreen');
+      fullscreenButton.setAttribute('aria-pressed', 'false');
+      layer.style.width = layer.style.height = layer.style.clipPath = '';
+      position(scale, left, top);
+      exitNativeFullscreen();
+      if (goBack && history.state?.[historyKey]) history.back();
+    }
+
+    function enterFullscreen() {
+      history.pushState({...history.state, [historyKey]:'desktop'}, '');
+      startFullscreen('desktop', true);
+    }
+    function restoreFullscreen() {
+      const savedMode = history.state?.[historyKey];
+      if (savedMode) {
+        const wantsWindow = savedMode === 'window' || savedMode === true;
+        startFullscreen(wantsWindow && touchLayout ? 'window' : 'desktop', false);
+      } else {
+        stopFullscreen(false);
+      }
+    }
+    focusButton.addEventListener('click', () => {
+      const mode = fullscreenMode === 'window' ? 'desktop' : 'window';
+      history.replaceState({...history.state, [historyKey]:mode}, '');
+      setFullscreenView(mode);
+    });
+    fullscreenButton.addEventListener('click', enterFullscreen);
+    exitButton.addEventListener('click', () => stopFullscreen(true));
+    controlsButton.addEventListener('click', () => showControls(actions.hidden));
+    touchButton.addEventListener('click', () => {
+      trackpad = !trackpad;
+      touchButton.textContent = trackpad ? 'Trackpad' : 'Direct touch';
+      touchButton.setAttribute('aria-pressed', String(trackpad));
+      finger = pointer = undefined;
+      localCursor.hidden = true;
+      if (touchLayout) showControls(false);
+    });
+    fitButton.addEventListener('click', () => {
+      fill = false;
+      viewZoom = 1;
+      panX = panY = .5;
+      fitWindow(windowRect);
+      if (touchLayout) showControls(false);
+    });
+    fillButton.addEventListener('click', () => {
+      fill = true;
+      viewZoom = 1;
+      panX = panY = .5;
+      fitWindow(windowRect);
+      if (touchLayout) showControls(false);
+    });
+    keyboardButton.addEventListener('click', () => {
+      showControls(false);
+      frameDocument?.getElementById('noVNC_keyboard_button')?.click();
+    });
+    window.addEventListener('popstate', restoreFullscreen);
+    function onFullscreenChange() {
+      if (!fullscreenMode) return;
+      if (fullscreenElement() === root) nativeFocus = true;
+      else if (nativeFocus) {
+        stopFullscreen(true);
+        return;
+      }
+      fitWindow(windowRect);
+    }
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    document.addEventListener('webkitfullscreenchange', onFullscreenChange);
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && fullscreenMode) stopFullscreen(true);
+    });
+    restoreFullscreen();
+
+    function track(event, framed) {
+      if (event.touches.length < 2) {
+        gesture = undefined;
+        if (event.type === 'touchstart') consumed = false;
+        return;
+      }
+      if (event.touches.length !== 2) return;
+      const [a, b] = Array.from(event.touches);
+      const viewportRect = viewport.getBoundingClientRect();
+      const origin = framed ? iframe.getBoundingClientRect() : {left:0, top:0};
+      const factor = framed ? origin.width / iframe.clientWidth : 1;
+      const x = origin.left + (a.clientX + b.clientX) * factor / 2 - viewportRect.left;
+      const y = origin.top + (a.clientY + b.clientY) * factor / 2 - viewportRect.top;
+      const distance = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) * factor;
+      if (fullscreenMode) {
+        if (!touchLayout || !camera || !distance) return;
+        if (!gesture) gesture = {distance, viewZoom, anchorX:(x-camera.left)/camera.zoom,
+          anchorY:(y-camera.top)/camera.zoom};
+        consumed = true;
+        if (event.cancelable) event.preventDefault();
+        viewZoom = Math.max(1, Math.min(8, gesture.viewZoom * distance / gesture.distance));
+        const nextZoom = camera.base * viewZoom;
+        const gapX = viewport.clientWidth - camera.width * nextZoom;
+        const gapY = viewport.clientHeight - camera.height * nextZoom;
+        panX = gapX < 0 ? Math.max(0, Math.min(1, (x - gesture.anchorX * nextZoom + camera.x * nextZoom) / gapX)) : .5;
+        panY = gapY < 0 ? Math.max(0, Math.min(1, (y - gesture.anchorY * nextZoom + camera.y * nextZoom) / gapY)) : .5;
+        fitWindow(windowRect);
+        return;
+      }
+      if (!gesture) {
+        consumed = false;
+        if (distance) gesture = {x, y, distance, scale, left, top};
+        return;
+      }
+      const stretch = Math.abs(distance - gesture.distance);
+      const travel = Math.hypot(x - gesture.x, y - gesture.y);
+      if (!consumed && (gesture.scale > 1 ? Math.max(stretch, travel) < 5 :
+        stretch < 8 || stretch <= travel)) return;
+      consumed = true;
+      if (event.cancelable) event.preventDefault();
+      const nextScale = Math.max(1, Math.min(4, gesture.scale * distance / gesture.distance));
+      const ratio = nextScale / gesture.scale;
+      position(nextScale, x - (gesture.x - gesture.left) * ratio, y - (gesture.y - gesture.top) * ratio);
+    }
+
+    function bindTouch(target, framed) {
+      for (const name of ['touchstart', 'touchmove', 'touchend', 'touchcancel'])
+        target.addEventListener(name, event => {
+          track(event, framed);
+          if (framed && fullscreenMode && trackpad) moveTrackpad(event);
+        }, {capture:true, passive:false});
+    }
+
+    function moveTrackpad(event) {
+      const canvas = frameDocument.querySelector('#noVNC_container canvas');
+      if (!canvas || event.target !== canvas) return;
+      if (event.cancelable) event.preventDefault();
+      event.stopImmediatePropagation();
+      if (event.touches.length > 1 || event.type === 'touchcancel') {
+        finger = undefined;
+        return;
+      }
+      if (event.type !== 'touchstart' && !finger) return;
+      const view = frameDocument.defaultView;
+      const frameBox = iframe.getBoundingClientRect(), screenBox = viewport.getBoundingClientRect();
+      const zoom = frameBox.width / iframe.clientWidth;
+      if (!zoom) return;
+      const box = canvas.getBoundingClientRect();
+      const xFactor = box.width / canvas.width, yFactor = box.height / canvas.height;
+      const rect = fullscreenMode === 'window' ? sourceRegion(windowRect,canvas.width,canvas.height) : null;
+      const minX = Math.max(box.left, (screenBox.left - frameBox.left) / zoom,
+        rect ? box.left + rect.x * xFactor : box.left);
+      const maxX = Math.min(box.right, (screenBox.right - frameBox.left) / zoom,
+        rect ? box.left + (rect.x + rect.width) * xFactor : box.right) - 1;
+      const minY = Math.max(box.top, (screenBox.top - frameBox.top) / zoom,
+        rect ? box.top + rect.y * yFactor : box.top);
+      const maxY = Math.min(box.bottom, (screenBox.bottom - frameBox.top) / zoom,
+        rect ? box.top + (rect.y + rect.height) * yFactor : box.bottom) - 1;
+      if (!(minX <= maxX && minY <= maxY)) return;
+      if (!pointer) pointer = {x:(minX + maxX) / 2, y:(minY + maxY) / 2};
+      const dispatch = (type, buttons) => canvas.dispatchEvent(new view.MouseEvent(type, {
+        bubbles:true, cancelable:true, clientX:pointer.x, clientY:pointer.y, button:0, buttons,
+      }));
+      const touch = event.touches[0];
+      if (event.type === 'touchstart') {
+        finger = {x:touch.clientX, y:touch.clientY, distance:0, time:performance.now()};
+      } else if (event.type === 'touchmove' && finger) {
+        const dx = touch.clientX - finger.x, dy = touch.clientY - finger.y;
+        finger.distance += Math.hypot(dx, dy) * zoom;
+        finger.x = touch.clientX;
+        finger.y = touch.clientY;
+        pointer.x += dx;
+        pointer.y += dy;
+      }
+      pointer.x = Math.min(maxX, Math.max(minX, pointer.x));
+      pointer.y = Math.min(maxY, Math.max(minY, pointer.y));
+      localCursor.style.transform = `translate(${pointer.x}px,${pointer.y}px) rotate(-130deg)`;
+      localCursor.hidden = false;
+      dispatch('mousemove', 0);
+      queueCursor(pointer.x / view.innerWidth, pointer.y / view.innerHeight);
+      if (event.type === 'touchend') {
+        if (finger && finger.distance < 7 && performance.now() - finger.time < 500) {
+          dispatch('mousedown', 1);
+          dispatch('mouseup', 0);
+        }
+        finger = undefined;
+      }
+    }
+    if (touchLayout || !touchButton.hidden) bindTouch(blocker, false);
+    function resizeViewer() {
+      gesture = undefined;
+      if (touchLayout) {
+        root.style.setProperty('--tm-view-height', `${window.visualViewport?.height || innerHeight}px`);
+        root.style.setProperty('--tm-view-top', `${window.visualViewport?.offsetTop || 0}px`);
+      }
+      if (fullscreenMode) fitWindow(windowRect);
+      else position(scale, left, top);
+    }
+    window.addEventListener('resize', resizeViewer);
+    if (touchLayout && window.visualViewport) {
+      window.visualViewport.addEventListener('resize', resizeViewer);
+      window.visualViewport.addEventListener('scroll', resizeViewer);
+    }
+    resizeViewer();
+    return doc => {
+      frameDocument = doc;
+      const style = doc.createElement('style');
+      style.textContent = '.tm-workspace-fullscreen #noVNC_control_bar_anchor { display: none !important; } #noVNC_keyboardinput { font-size:16px; }';
+      doc.head.append(style);
+      doc.documentElement.classList.toggle('tm-workspace-fullscreen', Boolean(fullscreenMode));
+      if (fullscreenMode) fitWindow(windowRect);
+      if (!touchLayout && touchButton.hidden) return;
+      bindTouch(doc, true);
+      let watchingCanvas;
+      const observeCanvas = () => {
+        const canvas = doc.querySelector('#noVNC_container canvas');
+        if (!canvas || watchingCanvas === canvas) return;
+        watchingCanvas = canvas;
+        new ResizeObserver(() => {if (fullscreenMode) fitWindow(windowRect);}).observe(canvas);
+        new MutationObserver(() => {if (fullscreenMode) fitWindow(windowRect);}).observe(canvas,{attributes:true,attributeFilter:['width','height']});
+      };
+      observeCanvas();
+      new MutationObserver(observeCanvas).observe(doc.body,{childList:true,subtree:true});
+      for (const name of ['gesturestart', 'gesturemove', 'gestureend']) {
+        doc.addEventListener(name, event => {
+          const type = event.detail?.type;
+          if ((fullscreenMode && trackpad) || type === 'pinch' ||
+              (consumed && (type === 'twodrag' || type === 'twotap')))
+            event.stopPropagation();
+        }, true);
+      }
+    };
+  }
+
+  function mount({iframe, bar, exclusiveControl = true, fullscreenTouchModes = false}) {
     if (!iframe || !bar || document.querySelector('.tm-panel')) return;
-    const style = document.createElement('style');
-    style.textContent = STYLE;
-    document.head.append(style);
+    const mobileControls = navigator.maxTouchPoints > 0 &&
+      (matchMedia('(pointer: coarse)').matches || navigator.userAgentData?.mobile ||
+       /Android|iPhone|iPad/.test(navigator.userAgent));
+    const touchLayout = mobileControls || (navigator.maxTouchPoints > 0 && matchMedia('(max-width: 600px)').matches);
+    document.body.classList.add('tm-workspace');
+    document.body.classList.toggle('tm-touch-layout', touchLayout);
+    bar.classList.add('tm-toolbar');
+    iframe.classList.add('tm-workspace-frame');
 
     let nickname = localStorage.getItem('temporaman_nickname') || `Guest ${Math.floor(100 + Math.random() * 900)}`;
     let color = localStorage.getItem('temporaman_color') || `hsl(${Math.floor(Math.random() * 360)} 72% 55%)`;
@@ -34,13 +467,14 @@
     const cursors = new Map();
 
     const toggle = document.createElement('button');
-    toggle.className = 'tm-collab-button';
+    toggle.className = 'tm-collab-button tm-chat-toggle';
     toggle.type = 'button';
     toggle.textContent = 'Chat';
+    toggle.setAttribute('aria-controls', 'tm-chat-panel');
     const control = document.createElement('button');
     control.className = 'tm-collab-button';
     control.type = 'button';
-    control.innerHTML = '<span class="tm-control-label">Take control</span>';
+    control.textContent = 'Take control';
     const paste = document.createElement('button');
     paste.className = 'tm-collab-button';
     paste.type = 'button';
@@ -48,7 +482,7 @@
     paste.title = 'Paste copied text into the focused studio field';
     paste.disabled = true;
     const filesButton = document.createElement('button');
-    filesButton.className = 'tm-collab-button';
+    filesButton.className = 'tm-collab-button tm-files-toggle';
     filesButton.type = 'button';
     filesButton.textContent = 'Files →';
     filesButton.title = 'Save a Temporaman file to this computer';
@@ -67,9 +501,12 @@
     }
 
     const panel = document.createElement('aside');
-    panel.className = 'tm-panel tm-open';
+    panel.id = 'tm-chat-panel';
+    panel.className = 'tm-panel';
     panel.innerHTML = `
-      <div class="tm-panel-head"><h2>Temporaman Shrine</h2><div class="tm-profile">
+      <div class="tm-panel-head"><div class="tm-panel-title"><h2>Chat</h2>
+        <button class="tm-collab-button tm-chat-close" type="button" aria-label="Close chat">Close</button>
+      </div><div class="tm-profile">
         <input class="tm-nickname" type="text" maxlength="24" aria-label="Nickname">
         <input class="tm-color" type="color" aria-label="Cursor color">
         <button class="tm-save" type="button">Set</button>
@@ -78,13 +515,13 @@
       <div class="tm-messages" aria-live="polite"></div>
       <form class="tm-chat-form"><input maxlength="500" autocomplete="off" aria-label="Chat message"><button class="tm-send">Send</button></form>`;
     document.body.append(panel);
-    document.body.classList.add('tm-chat-open');
+    const uploadPrompt = 'Choose a file from this device. Audio limit 10 MB, other files 64 MB.';
     const uploadDialog = document.createElement('div');
     uploadDialog.className = 'tm-upload-dialog';
     uploadDialog.innerHTML = `<div class="tm-upload-card" role="dialog" aria-modal="true" aria-labelledby="tm-upload-title">
-      <h2 id="tm-upload-title">Upload a sample</h2>
-      <p class="tm-upload-status">Choose an audio file from this device. Maximum size: 10 MB.</p>
-      <input class="tm-upload-file" id="tm-upload-file" type="file" accept="audio/*,.wav,.flac,.mp3,.ogg,.opus,.aif,.aiff,.m4a,.caf,.au">
+      <h2 id="tm-upload-title">Upload a file</h2>
+      <p class="tm-upload-status">${uploadPrompt}</p>
+      <input class="tm-upload-file" id="tm-upload-file" type="file">
       <div class="tm-upload-actions"><label class="tm-upload-choose" for="tm-upload-file">Choose file</label><button class="tm-upload-cancel" type="button">Cancel</button></div>
     </div>`;
     document.body.append(uploadDialog);
@@ -108,11 +545,27 @@
     blocker.className = 'tm-input-blocker';
     document.body.append(cursorLayer, blocker);
     blocker.style.display = exclusiveControl ? 'block' : 'none';
+    const attachDesktopView = desktopView(iframe, cursorLayer, blocker, bar, touchLayout, fullscreenTouchModes, queueCursor);
 
     const nicknameInput = panel.querySelector('.tm-nickname');
     const colorInput = panel.querySelector('.tm-color');
     const usersBox = panel.querySelector('.tm-users');
     const messages = panel.querySelector('.tm-messages');
+    let followLatest = true;
+    let chatScrollExtent = 0;
+    function scrollChatToLatest() {
+      if (!messages.clientHeight) return;
+      chatScrollExtent = messages.scrollHeight - messages.clientHeight;
+      if (followLatest) messages.scrollTop = chatScrollExtent;
+    }
+    function rememberChatPosition() {
+      if (!messages.clientHeight) return;
+      const extent = messages.scrollHeight - messages.clientHeight;
+      if (extent === chatScrollExtent) followLatest = extent - messages.scrollTop <= 2;
+      else scrollChatToLatest();
+    }
+    messages.addEventListener('scroll', rememberChatPosition);
+    new ResizeObserver(scrollChatToLatest).observe(messages);
     const chatForm = panel.querySelector('.tm-chat-form');
     const chatInput = chatForm.querySelector('input');
     const uploadInput = uploadDialog.querySelector('.tm-upload-file');
@@ -142,7 +595,6 @@
       pendingRequester = requester;
       const name = controlDialog.querySelector('.tm-control-requester');
       name.textContent = requester.nickname;
-      name.style.color = requester.color;
       controlDialog.classList.add('tm-open');
     }
     function answerControlRequest(action) {
@@ -154,7 +606,7 @@
     controlDialog.querySelector('.tm-control-grant').addEventListener('click', () => answerControlRequest('grant'));
     controlDialog.querySelector('.tm-control-keep').addEventListener('click', () => answerControlRequest('deny'));
     function showUploadDialog() {
-      uploadStatus.textContent = 'Choose an audio file from this device. Maximum size: 10 MB.';
+      uploadStatus.textContent = uploadPrompt;
       uploadChoose.classList.remove('tm-disabled');
       uploadDialog.classList.add('tm-open');
     }
@@ -210,8 +662,8 @@
     uploadInput.addEventListener('change', async () => {
       const file = uploadInput.files[0];
       if (!file) return;
-      if (file.size > 10 * 1024 * 1024) {
-        uploadStatus.textContent = 'That file is larger than 10 MB.';
+      if (file.size > 64 * 1024 * 1024) {
+        uploadStatus.textContent = 'That file is larger than 64 MB.';
         uploadInput.value = '';
         return;
       }
@@ -220,10 +672,18 @@
       const form = new FormData();
       form.append('sample', file);
       try {
-        const response = await fetch('/temporaman/upload', {method:'POST', body:form});
-        if (!response.ok) throw new Error('upload failed');
-        uploadStatus.textContent = `${file.name} is ready in Temporaman.`;
-        window.setTimeout(() => uploadDialog.classList.remove('tm-open'), 1200);
+        const response = await fetch('/temporaman/upload', {
+          method:'POST', body:form, headers:{Accept:'application/json'},
+        });
+        if (response.status !== 204) {
+          uploadStatus.textContent = response.redirected
+            ? 'Sign in again to upload files.'
+            : response.headers.get('Content-Type')?.startsWith('text/plain')
+              ? await response.text()
+              : 'Upload failed. Please try again.';
+          return;
+        }
+        uploadStatus.textContent = 'Uploaded to Imports.';
       } catch (_) {
         uploadStatus.textContent = 'Upload failed. Please try again.';
       } finally {
@@ -231,15 +691,6 @@
         uploadChoose.classList.remove('tm-disabled');
       }
     });
-    function updateBounds() {
-      const rect = iframe.getBoundingClientRect();
-      for (const element of [cursorLayer, blocker]) {
-        element.style.left = `${rect.left}px`;
-        element.style.top = `${rect.top}px`;
-        element.style.width = `${rect.width}px`;
-        element.style.height = `${rect.height}px`;
-      }
-    }
     function renderPresence() {
       usersBox.replaceChildren();
       users.forEach(user => {
@@ -303,7 +754,7 @@
       meta.className = 'tm-message-meta';
       const name = document.createElement('span');
       name.className = 'tm-message-name';
-      name.style.color = message.color;
+      row.style.borderLeftColor = message.color;
       name.textContent = message.nickname;
       const time = document.createElement('span');
       time.textContent = ` · ${new Date(message.time * 1000).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'})}`;
@@ -313,7 +764,6 @@
       meta.append(name, time);
       row.append(meta, body);
       messages.append(row);
-      messages.scrollTop = messages.scrollHeight;
     }
     function renderCursor(message) {
       let cursor = cursors.get(message.id);
@@ -341,9 +791,13 @@
       const frameWindow = iframe.contentWindow;
       queueCursor(event.clientX / frameWindow.innerWidth, event.clientY / frameWindow.innerHeight);
     }
+    const attachedFrames = new WeakSet();
     function attachFrameEvents() {
       try {
         const doc = iframe.contentDocument;
+        if (!doc || attachedFrames.has(doc)) return;
+        attachedFrames.add(doc);
+        attachDesktopView(doc);
         doc.addEventListener('pointermove', pointerFromFrame, true);
         doc.addEventListener('pointerleave', () => send({type:'cursor', x:0, y:0, visible:false}), true);
       } catch (_) {}
@@ -397,11 +851,23 @@
     });
     blocker.addEventListener('pointerleave', () => send({type:'cursor', x:0, y:0, visible:false}));
     iframe.addEventListener('load', attachFrameEvents);
+    let desktopStarted = false;
+    let desktopUrl;
+    if (iframe.dataset.src) {
+      const url = new URL(iframe.dataset.src, location.href);
+      if (touchLayout) url.searchParams.set('resize', 'scale');
+      desktopUrl = url;
+    }
+    function startDesktop() {
+      if (!desktopStarted && desktopUrl) {
+        desktopStarted = true;
+        iframe.src = desktopUrl;
+      }
+    }
+    startDesktop();
     try {
       if (iframe.contentDocument && iframe.contentDocument.readyState !== 'loading') attachFrameEvents();
     } catch (_) {}
-    window.addEventListener('resize', updateBounds);
-    updateBounds();
 
     function connect() {
       const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -411,15 +877,21 @@
         const message = JSON.parse(event.data);
         if (message.type === 'welcome') {
           ownId = message.id;
+          followLatest = true;
           messages.replaceChildren();
           message.history.forEach(addMessage);
+          scrollChatToLatest();
         } else if (message.type === 'presence') {
           users = message.users;
           controllerId = message.controller;
           const active = new Set(users.map(user => user.id));
           for (const [id, cursor] of cursors) if (!active.has(id)) { cursor.remove(); cursors.delete(id); }
           renderPresence();
-        } else if (message.type === 'chat') addMessage(message);
+        } else if (message.type === 'chat') {
+          rememberChatPosition();
+          addMessage(message);
+          scrollChatToLatest();
+        }
         else if (message.type === 'cursor') renderCursor(message);
         else if (message.type === 'upload_request' && (controllerId === ownId || !exclusiveControl)) showUploadDialog();
         else if (message.type === 'download_request') showDownloadDialog();
@@ -437,11 +909,24 @@
     }
     connect();
 
+    function setChatOpen(open) {
+      panel.classList.toggle('tm-open', open);
+      document.body.classList.toggle('tm-chat-open', open);
+      toggle.setAttribute('aria-expanded', String(open));
+      if (open) {
+        followLatest = true;
+        scrollChatToLatest();
+      }
+    }
+    setChatOpen(!touchLayout);
     toggle.addEventListener('click', () => {
-      panel.classList.toggle('tm-open');
-      document.body.classList.toggle('tm-chat-open', panel.classList.contains('tm-open'));
-      updateBounds();
-      if (panel.classList.contains('tm-open')) chatInput.focus();
+      const open = !panel.classList.contains('tm-open');
+      setChatOpen(open);
+      if (open && !touchLayout) chatInput.focus({preventScroll: true});
+    });
+    panel.querySelector('.tm-chat-close').addEventListener('click', () => {
+      setChatOpen(false);
+      toggle.focus({preventScroll: true});
     });
     panel.querySelector('.tm-save').addEventListener('click', () => {
       nickname = nicknameInput.value.trim().slice(0, 24) || nickname;
@@ -463,10 +948,8 @@
     });
     paste.addEventListener('click', pasteIntoStudio);
 
-    if (!localStorage.getItem('temporaman_nickname')) {
-      panel.classList.add('tm-open');
-      nicknameInput.focus();
-    }
+    if (!touchLayout && !localStorage.getItem('temporaman_nickname')) nicknameInput.focus({preventScroll: true});
+
   }
 
   window.TemporamanCollab = {mount};

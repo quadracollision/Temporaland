@@ -1,72 +1,147 @@
-# Temporaman Shrine lightweight Audacity studio
+# Temporaman shared music workspace
 
-Temporaman Shrine runs one native Audacity session at <https://margeux.com/temporaman/>. The authenticated workspace is `/temporaman/shrine.html`. noVNC carries the screen and shared controls. A small authenticated WebSocket carries raw stereo audio from a PulseAudio virtual output, avoiding a separate media server.
+Temporaman runs native music applications on one shared Linux desktop. noVNC
+carries the desktop and controls; PulseAudio playback is streamed to connected
+visitors. Browser microphone/interface input and MIDI are separate inputs.
+The authenticated workspace is `/temporaman/shrine.html`.
 
-```text
-browser ──HTTPS── nginx ── noVNC/websockify ── x11vnc ── shared music apps
-   │                   └── login, uploads, app launch, PCM audio
-   └── Listen button                                      ▲
-                                                 PulseAudio “Temporaman”
-```
-
-## Using the studio
-
-Log in with the studio password, then click **Listen** in the top bar. Browser autoplay rules require this click before sound can play. Audacity starts with `Temporaman` as its default playback device; if it was changed, select it under **Audio Setup → Playback Device**.
-
-To record an interface connected to your computer, click **Input → Connect to Audacity** in the studio toolbar and grant browser audio access. In Audacity, choose **Transport → Rescan Audio Devices**, then select the device name shown in the Input dialog under **Audio Setup → Recording Device**. Keep the studio tab open while recording. This workflow was tested in Chrome. Shared **Listen** playback stays available to everyone.
-
-**Speech** opens a terminal for making speech samples with eSpeak NG or Piper. Use `engine` and `voice` to select a voice, `text` to enter your words, `preview` to hear it through Listen, and `save` to write a WAV to Audacity imports.
-
-Click **Upload samples** to add WAV, MP3, FLAC, Ogg, Opus, AIFF, M4A, CAF, or AU files. In Audacity, use **File → Import → Audio** and browse to `/srv/audacity-studio/imports`.
-
-Audacity includes the **PeteShift** macro-effect by Jacob Pereira. Draw a time
-selection showing the exact desired output length over an audio clip, then run
-**Tools → PeteShift**. PeteShift finds and processes the complete source clip,
-so a selection shorter than the clip compresses it without cutting its tail.
-**Keep pitch** uses Audacity's tempo stretcher; **Tape speed** changes duration
-and pitch together.
-
-The installer also supplies a broad LV2 effects collection for Audacity's
-realtime effects rack: LSP, x42, Calf, Guitarix, SWH, Invada, EQ10Q, and MDA.
-Together these cover EQ and filters, compression and limiting, gates, delays,
-reverbs, modulation, saturation and distortion, guitar processing, stereo
-tools, metering, and creative utilities. Audacity must rescan plug-ins once
-after an upgrade; an installed plug-in uses working memory only when loaded.
-
-The fixed application and transfer icons in the bottom bar launch or focus Audacity, SunVox, FigSynth2, Shuriken, Hydrogen, OpenRB-338, the audio downloader, the sample uploader, and the browser file exporter. The application launchers use their original artwork; FigSynth2 uses the supplied fig icon. The right arrow lists audio in the shared imports and exports folders and downloads the selected file to the visitor's own computer. These icons remain in place when an application is closed. Closing a window terminates its process and releases its working memory; clicking the fixed icon starts one fresh instance. Running applications also have ordinary task buttons to the right of the fixed icons for minimizing and restoring their windows.
-
-Hydrogen starts in its compact tabbed layout with its PulseAudio driver connected to Temporaman. Use **Project → Export Song** and choose **Documents → Hydrogen → Audacity imports** to render a pattern or song for Audacity. The optional large drumkit bundle is not installed.
-
-The rightmost **Files** icon opens the studio’s home folder in PCManFM. **Projects**, **Imports**, and **Exports** are inside it. Choose **Applications** under **Places** to open the studio apps and **Notepad** (Mousepad).
-
-Shuriken imports audio with **Ctrl+I**, detects onset or beat slice points, and commits them with **Slice**. Use **Ctrl+E**, set the output directory to `/srv/audacity-studio/imports`, and enter a folder name. It exports the individual WAV slices into that folder for Audacity to import.
-
-The blue download icon opens a small native frontend for the open-source `yt-dlp` program. Paste a YouTube link, choose MP3, WAV, or FLAC, and click **Download audio**. Single videos up to two hours are saved directly into `/srv/audacity-studio/imports`; playlists and livestreams are disabled. Only download media that you own, have permission to copy, or that is licensed for reuse.
-
-The bottom-bar **↑** asks the browser that currently has control to show an upload dialog. Its **Choose file** button opens that visitor's local file picker and uploads one audio sample of up to 10 MB directly into the shared imports folder.
-
-The orange sun taskbar icon opens SunVox, a compact modular synthesizer and pattern-based tracker. It includes built-in synth and effect modules, automation, sample playback, microtonal sequencing, and multitrack WAV export. Save projects under **Documents → SunVox → Projects** and export finished audio through **Documents → SunVox → Audacity imports** so Audacity can import it directly. Closing its window exits the process and releases its memory; clicking the fixed icon starts it again.
-
-The fig icon opens FigSynth2. Its Instrument tab makes the complete FigLib v52 engine quick to use: generate or load a sound, play it chromatically, shape it with clear knobs, and export WAV or MP3 through a standard file picker. **Loop playback × N** plays a note, chord, or completed arpeggio for `N` total passes; `0` loops until **Stop**. The arpeggiator works with a named chord or custom chord: choose the chord, enable **Arpeggiator**, click **Set note order**, then click highlighted piano keys in the desired order. Repeated notes are allowed, and **Play arpeggio** and audio export use that exact order and step length. Arpeggio export uses the same loop count; infinite (`0`) playback exports one pass. Its Effects tab provides a searchable rack containing all 92 FigLib effects and the bundled FX presets. The effect named **Sidechain pump (simulated)** is timed volume ducking; it has no external kick/key input. Oscillators can be edited and removed directly, with a lightweight waveform view for the selected source; loaded audio appears as a sample oscillator. Right-clicking a Shape knob opens an enabled Effect → Parameter assignment menu. **Save patch…** and **Load patch…** store reusable `.fig` files containing the complete sound configuration, including arpeggiator settings.
-
-The OpenRB-338 icon opens the stock drum machine with its original sounds available. **Mods → FigLib Kit…** opens an OpenRB-owned editor with 45 drum slots plus **303 A sample oscillator** and **303 B sample oscillator**. Assign saved `.fig` patches to any slots and build **FigLib Generated**; unassigned devices retain their stock sounds. Drum slots preserve a patch's saved root/arpeggio performance. A 303 assignment renders one C4 sample, loops it as that 303's oscillator, and pitch-shifts it with the sequencer. The existing tune, cutoff, resonance, envelope modulation, decay, accent, and slide controls continue processing it. An active FigLib kit reloads automatically after a rebuild, so adding another assignment no longer leaves OpenRB playing the previous version. **Open FigSynth2** starts the normal, unchanged FigSynth2 editor for designing and saving patches; the kit integration itself lives under OpenRB and does not add controls to FigSynth2.
-
-The **Chat** panel lets each visitor set a nickname and cursor color. It includes persistent chat history and live colored cursor presence. When control is open, everyone may interact with the studio. A visitor can deliberately take exclusive control; if somebody else then clicks the studio, its controller is asked to hand it over and can accept or keep control. Releasing control or disconnecting returns the studio to open interaction.
-
-After taking control, focus a text field in the shared desktop and click **Paste** in the top bar to send text or a copied link from the local device into it. Clipboard access requires a click because browsers do not allow websites to read the system clipboard silently. If clipboard permission is unavailable, Temporaman shows a small paste prompt instead.
-
-Projects and exports persist under `/srv/audacity-studio/projects` and `/srv/audacity-studio/exports`. The collaboration sidecar stores chat history in `/srv/audacity-studio/collab.sqlite3`.
-
-## Operations
+## Install on Ubuntu 24.04
 
 ```bash
-systemctl status audacity-studio
-journalctl -u audacity-studio -f
-systemctl restart audacity-studio
-systemctl status audacity-studio-apps
-systemctl restart audacity-studio-apps
-systemctl status audacity-studio-collab
+sudo env STUDIO_URL=https://studio.example.com/temporaman/ ./xpra/install-lightweight-studio.sh
+```
+
+The installer builds the custom native applications and installs the desktop,
+audio helpers, app launchers, systemd units and nginx snippets. Downloads of
+third-party software are pinned and checked where specified by the installer.
+A password is generated in `/etc/audacity-studio/password`; existing passwords
+are retained. Source code contains no deployed passwords or browser profiles.
+
+Configure a valid HTTPS nginx server for your domain and include:
+
+```nginx
+include /etc/nginx/snippets/temporaman.conf;
+```
+
+Then run `sudo nginx -t` and reload nginx. The installer leaves other virtual
+hosts and certificate management to the server operator. The public URL is
+stored in `/etc/audacity-studio/url`. Secure session cookies and browser input
+require HTTPS. After configuring the public entry:
+
+```bash
+sudo ./xpra/verify-lightweight-studio.sh
 sudo /usr/local/sbin/audacity-studio-password
 ```
 
-The unit is limited to 700 MB RAM and 85% of one CPU to protect the other services on the host.
+## Desktop and audio
+
+The compact desktop bar contains Audacity, Applications, Files and transfer
+arrows. Applications includes TempTape, TempSamp, TemporAcid, FigSynth2, FM338,
+Hydrogen, OpenRB-338, SunVox, Shuriken, Pure Data, Vintage Obscura, the downloader,
+Speech and Notepad. Browser-based external shortcuts appear when Chrome is
+installed separately. Closing a native app releases its process; its launcher
+remains available to reopen it.
+
+Listen plays the shared environment. If the browser blocks autoplay, click
+Listen once. Audacity's playback device should be the studio PulseAudio sink.
+Input connects a microphone, mixer or USB interface on the visitor's computer.
+In Audacity, rescan audio devices, then select the named recording input. Keep
+the originating browser tab connected while recording. Input is independent
+of shared playback. MIDI uses the corresponding browser connection control.
+
+The browser toolbar and chat adapt to phones. Fullscreen can show the entire
+Linux desktop or focus an active window, with fit/zoom and touch pointer modes.
+The native applications and ordinary desktop remain available.
+
+## Files and sample handoff
+
+The shared home is `/srv/audacity-studio`. Imports, exports and projects persist
+in its `imports`, `exports` and `projects` folders. Files opens PCManFM at home.
+The browser upload arrow accepts local files; the download arrow saves a
+selected shared file to the visitor's own computer.
+
+Sample handoff connects TempTape, TempSamp, TemporAcid and FigSynth2 through
+retained audio files. Incoming samples use empty pads/channels and do not
+silently overwrite occupied ones. TempTape's clip context menu sends the
+selected slice, including its local processing, to another app. FigSynth2's
+Send to… menu lists destinations. Native waveform menus provide sample sends.
+
+Send to Tape controls appear while TempTape is open. Choose a destination
+track and Append to track or At cursor. Existing clips stay in place. Aligned
+stems keep their timing; TemporAcid pages arrive as separate sequential clips.
+FM338 exports sequences, patterns and individual machine stems. OpenRB-338
+also offers machine stems, and Hydrogen includes a Tape export integration.
+Audacity's Send to Tape tool is described in `../docs/audacity-send-to-tape.md`.
+
+## TempTape
+
+TempTape supports waveform/range editing, adjustable snap through 1/256,
+scroll-wheel zoom, visible overflow scrollbars, and Space for play/stop.
+Ctrl-click track names or clips to build a group; Shift-click track names
+selects a track range. Copy/paste and dragging preserve relative timing and
+track spacing. Ctrl+I splits and Ctrl+J joins. Undo restores edits.
+
+Right-click a slice to add or edit FX. Effect cards contain knobs/encoders,
+dropdowns and enable checkboxes. Each numeric control has a Modulate… graph;
+Effect amount automates the whole effect. Multiple effects can be reordered,
+collapsed or bypassed. Smooth and instant curves stay local to the slice and
+survive copy, trim, split and project saves. Track automation lanes can also
+be collapsed and edited. See `../docs/temptape-automation.md`.
+
+Playback renders enabled processing before starting. Cached unchanged stages
+are reused between playback, sample transfer and export. Press Space again
+while preparing playback to cancel starting it after the render.
+
+## TempSamp, TemporAcid and FigSynth2
+
+TempSamp supplies sample pads, chopping, Hydrogen-kit imports, pad groups,
+a granular piano roll and modulation. Multiple imported files fill separate
+pads. Its Sample view is the default; alternate front panels remain available.
+
+TemporAcid is a small two-channel sample/oscillator sequencer with per-step
+slides, accents, sample end modes, slice assignments and FX. Pages can have
+1–16 steps, be copied, deleted or rearranged, and loop individually. It restores
+the last session, including unsaved edits, both channels, slices, effects and
+automation. Waveform labels identify S01, S02, etc.
+
+Right-click its waveform for Clean Sample. This per-channel option defaults
+off, preserving the usual 303 character. Clean mode bypasses automatic 303
+colouring and mono conversion while keeping FigLib effect racks available.
+Tape/Acid transfers use floating-point WAVs, and high-precision source audio
+survives project saves. A neutral C2 / FULL round trip preserves the sample
+values; intentional pitch, timing and FX edits still change the sound.
+
+FigSynth2 exposes the FigLib54 engine, editable oscillators, sample chops,
+chords, custom chords and ordered arpeggios. In custom-chord arpeggio mode,
+click piano keys directly in the desired order; repeats are allowed. Its FX
+rack and knob assignments remain available. Save patches as `.fig` or export
+with the Pure Data companion library. The top Send to… menu includes TempTape.
+
+OpenRB-338 keeps its stock sounds and supports generated FigLib drum kits and
+sample sources for its 303s. Its Mods → FigLib Kit editor owns that integration;
+the normal FigSynth2 editor remains separate.
+
+## Other tools
+
+Vintage Obscura caches encountered subreddit/link metadata in SQLite and
+supports flair browsing, full-track playback, shuffle and continuous play.
+Its saved audio goes to `~/vintage_obscura`. The separate yt-dlp downloader
+supports optional start/end times and keeps whole-track downloads available.
+Speech uses eSpeak NG or Piper with preview and WAV output. Pure Data and its
+patch folder are available from Applications.
+
+## Operations and validation
+
+```bash
+systemctl status audacity-studio audacity-studio-apps audacity-studio-collab
+journalctl -u audacity-studio -f
+./scripts/validate-repository.sh
+make -C jojobeans check
+sh fm338-desktop/desktop/build.sh
+SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy fm338-desktop/build/fm338/desktop/fm338 --smoke-test
+```
+
+Projects and audio belong to the shared studio account. Cookies, passwords,
+chat databases, uploads, browser profiles and session backups are runtime data,
+not release sources. The installer does not install the retired FM-1 emulator,
+WebSynth, Tiny-LV2, Helio, Chipwave, Giada or Koala launchers.

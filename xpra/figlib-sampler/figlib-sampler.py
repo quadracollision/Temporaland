@@ -149,6 +149,7 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin, RecordingMixin)
         self._build()
         self.new_sound()
         root.bind("<KeyPress>", self.key_press)
+        root.bind("<Control-Shift-S>", lambda _: self.send_sample_to() or "break")
         # Fit the shared desktop's usable area so labels cannot spill over an
         # edge or sit on top of a neighboring application.
         root.after(250, self._fit_desktop)
@@ -182,7 +183,13 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin, RecordingMixin)
         self.save_button = tk.Button(top, text="Export audio", command=self.export,
                                      font=("Sans", 10, "bold"), bg="#d8f2d8")
         self.save_button.pack(side="left", padx=5)
-        self.tape_button = tk.Button(top, text="Send to Tape", command=self.send_to_tape)
+        self.tape_button = tk.Menubutton(top, text="Send to…", relief="raised", direction="below")
+        self.send_menu = tk.Menu(self.tape_button, tearoff=False)
+        self.send_menu.add_command(label="TemporAcid…", command=lambda: self.send_sample_to("acid"))
+        self.send_menu.add_command(label="TempSamp…", command=lambda: self.send_sample_to("sampler"))
+        self.send_menu.add_command(label="TempTape…", command=self.send_to_tape)
+        self.tape_button.configure(menu=self.send_menu)
+        self.tape_button.pack(side="left", padx=3, after=self.save_button)
         self._update_tape_button()
 
         self.tabs = ttk.Notebook(self.root)
@@ -333,12 +340,7 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin, RecordingMixin)
         self.mode_changed()
 
     def _update_tape_button(self):
-        visible = tape_is_open()
-        packed = bool(self.tape_button.winfo_manager())
-        if visible and not packed:
-            self.tape_button.pack(side="left", padx=3, after=self.save_button)
-        elif packed and not visible:
-            self.tape_button.pack_forget()
+        self.send_menu.entryconfigure(2, state="normal" if tape_is_open() else "disabled")
         self.root.after(250, self._update_tape_button)
 
     def _build_oscillator_tab(self, parent):
@@ -410,8 +412,8 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin, RecordingMixin)
             row=2, column=0, sticky="e", padx=5)
         waveform = tk.StringVar(value=config.get("waveform", "sine"))
         self.osc_controls["waveform"] = waveform
-        waveforms = ("sample",) if is_sample else tuple(
-            w for w in Oscillator.WAVEFORMS if w != "sample")
+        waveforms = ("sample",) if is_sample else tuple(sorted(
+            (w for w in Oscillator.WAVEFORMS if w != "sample"), key=str.casefold))
         box = ttk.Combobox(self.osc_editor, textvariable=waveform,
                            values=waveforms, state="disabled" if is_sample else "readonly",
                            width=18)
@@ -765,7 +767,11 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin, RecordingMixin)
             self.play_mode.set("Chord shape")
             self.chord_type.set(shape)
             self.chord_shape_changed()
+        if choice == "Custom chord" and self.arpeggiator.get():
+            self.arp_capture = True
+            self.status.set("Click keys in arpeggio order; repeats are allowed. Then press Done ordering.")
         self.mode_changed()
+        self.update_arp_controls()
 
     def chord_notes(self):
         if self.play_mode.get() == "Chord shape":
@@ -812,6 +818,9 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin, RecordingMixin)
         if not self.arpeggiator.get():
             self.arp_capture = False
             self.status.set("Arpeggiator off.")
+        elif self.play_mode.get() == "Custom chord":
+            self.arp_capture = not self.arp_order
+            self.status.set("Click keys in arpeggio order, or use Set note order to start again.")
         else:
             self.status.set("Choose a chord or assign key samples, then set the note order.")
         self._live_wet_cache.clear()
@@ -837,10 +846,10 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin, RecordingMixin)
 
     def clear_arp_order(self):
         self.arp_order.clear()
-        self.arp_capture = False
+        self.arp_capture = bool(self.arpeggiator.get() and self.play_mode.get() == "Custom chord")
         self.update_arp_controls()
         self.redraw_keyboard()
-        self.status.set("Arpeggio order cleared.")
+        self.status.set("Click keys in arpeggio order." if self.arp_capture else "Arpeggio order cleared.")
 
     def begin_arp_order(self):
         if not self.arpeggiator.get():
@@ -854,18 +863,16 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin, RecordingMixin)
         if self.play_mode.get() == "Chord shape" and self.shape_root is None:
             self.status.set("Click a root key first, then click chord notes in playback order.")
             return
-        if self.play_mode.get() == "Custom chord" and not self.custom_notes:
-            self.status.set("Choose custom chord notes first, then set their playback order.")
-            return
         samples_only = self.play_mode.get() == "Note"
-        if (samples_only and not self.key_samples) or (not samples_only and len(available) < 2):
+        if (samples_only and not self.key_samples) or (self.play_mode.get() == "Chord shape" and len(available) < 2):
             self.status.set("Choose a chord or assign key samples before setting an arpeggio order.")
             return
         self.arp_order.clear()
         self.arp_capture = True
         self.update_arp_controls()
         self.redraw_keyboard()
-        self.status.set("Click assigned sample keys in playback order; repeats are allowed." if samples_only else
+        self.status.set("Click any keys in playback order; repeats are allowed." if self.play_mode.get() == "Custom chord" else
+                        "Click assigned sample keys in playback order; repeats are allowed." if samples_only else
                         "Click highlighted chord keys in playback order; repeats are allowed.")
 
     def play_arpeggio(self):
@@ -913,14 +920,19 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin, RecordingMixin)
             return
         mode = self.play_mode.get()
         self.current_note = midi
+        if mode == "Custom chord" and self.arpeggiator.get() and not self.arp_order:
+            self.arp_capture = True
         if self.arp_capture:
-            if midi not in self.chord_notes():
+            if mode != "Custom chord" and midi not in self.chord_notes():
                 self.status.set("Choose an assigned sample key or a note in the selected chord.")
                 return
             if len(self.arp_order) >= 64:
                 self.status.set("The arpeggio already has 64 steps.")
                 return
             self.arp_order.append(midi)
+            if mode == "Custom chord":
+                self.custom_notes.add(midi)
+                self.current_notes = sorted(self.custom_notes)
             self.update_arp_controls()
             self.redraw_keyboard()
             self.status.set(

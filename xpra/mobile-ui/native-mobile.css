@@ -1,0 +1,19 @@
+.nm-shell{position:fixed;inset:var(--tm-toolbar-height,38px) 0 0;z-index:8200;display:flex;flex-direction:column;background:#191c22;color:#eee;font:14px system-ui,sans-serif}
+.nm-shell[hidden]{display:none}.nm-tools{display:flex;align-items:center;gap:5px;flex-wrap:wrap;padding:5px;background:#252932;border-bottom:1px solid #565c67;flex:none}
+.nm-shell button,.nm-shell select{font:inherit;color:inherit;background:#343a46;border:1px solid #747b88;border-radius:0;min-height:44px;padding:8px;touch-action:manipulation}
+.nm-shell button[aria-pressed=true]{background:#566c65}.nm-title{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;flex:1 1 0;min-width:0}
+.nm-panels{overflow:auto;flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:8px;padding:8px 8px max(16px,env(safe-area-inset-bottom))}
+.nm-panel{min-width:0;overflow:auto;overscroll-behavior-x:contain;scrollbar-width:thin;background:#0b0e12}
+.nm-panel canvas{display:block;touch-action:none;image-rendering:pixelated;max-width:none;outline:0}
+.nm-panel button{display:block;width:100%;font-size:12px;min-height:28px;padding:3px;background:#272d35}
+.nm-shell.nm-pan .nm-panel canvas{touch-action:pan-x pan-y}.nm-empty{padding:20px;line-height:1.5}
+.nm-keyboard{position:fixed;bottom:4px;left:4px;width:1px;height:1px;opacity:.01;font-size:16px;z-index:1}
+.nm-popup{position:fixed;z-index:10050;max-width:calc(100vw - 16px);max-height:70dvh;background:#20232b;border:2px solid #9098a4;overflow:auto}
+.nm-popup[hidden]{display:none}.nm-popup canvas{display:block;touch-action:none;image-rendering:pixelated}
+.nm-popup-close{position:sticky;top:0;display:block;width:100%;z-index:1}
+.nm-shell.nm-fullscreen{inset:0}.nm-shell .nm-exit-fullscreen[hidden]{display:none}
+.nm-extra{display:flex;flex-wrap:wrap;gap:5px;flex-basis:100%}.nm-extra[hidden]{display:none}
+.nm-panels{grid-auto-rows:max-content}
+.nm-notice{margin:0;padding:8px 10px;background:#30353e;font-size:13px;line-height:1.4}.nm-notice[hidden]{display:none}
+.tm-touch-layout .nm-open{order:-3;white-space:nowrap}.nm-shell:focus-within{scroll-margin-top:0}
+@media(orientation:landscape) and (min-width:600px){.nm-panels{grid-template-columns:repeat(2,minmax(0,1fr))}.nm-tools{flex-wrap:nowrap;overflow-x:auto}.nm-tools>*{flex-shrink:0}.nm-title{flex-shrink:1}}

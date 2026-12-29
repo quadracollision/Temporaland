@@ -1,0 +1,178 @@
+--- a/src/gui/src/MainForm.cpp
++++ b/src/gui/src/MainForm.cpp
+@@ -20,6 +20,15 @@
+  *
+  */
+ 
++#include <QDir>
++#include <QProcess>
++#include <QStatusBar>
++#include <QTemporaryDir>
++#ifdef Q_OS_LINUX
++#include <cerrno>
++#include <sys/file.h>
++#endif
++
+ #include <core/EventQueue.h>
+ #include <core/Version.h>
+ #include <core/Hydrogen.h>
+@@ -265,6 +274,25 @@
+ ///
+ /// Create the menubar
+ ///
++namespace {
++bool temporatapeOpen()
++{
++#ifdef Q_OS_LINUX
++	if ( !QFileInfo( "/usr/local/bin/temporatape-send" ).isExecutable() ) {
++		return false;
++	}
++	const auto root = qEnvironmentVariableIsSet( "TEMPORATAPE_HOME" )
++		? qEnvironmentVariable( "TEMPORATAPE_HOME" )
++		: QDir::home().filePath( ".local/share/temporatape" );
++	QFile lock( QDir( root ).filePath( "editor.lock" ) );
++	return lock.open( QIODevice::ReadOnly ) &&
++		flock( lock.handle(), LOCK_SH | LOCK_NB ) < 0 && errno == EWOULDBLOCK;
++#else
++	return false;
++#endif
++}
++}
++
+ void MainForm::createMenuBar()
+ {
+ 	// menubar
+@@ -338,6 +366,48 @@
+ 
+ 	m_pFileMenu->addAction( tr( "Export &MIDI File" ), this, SLOT( action_file_export_midi() ), QKeySequence( "Ctrl+M" ) );
+ 	m_pFileMenu->addAction( tr( "&Export Song" ), this, SLOT( action_file_export() ), QKeySequence( "Ctrl+E" ) );
++	auto tapeAction = m_pFileMenu->addAction( tr( "Send Song to Tape" ) );
++	tapeAction->setVisible( false );
++	connect( m_pFileMenu, &QMenu::aboutToShow, this, [tapeAction]() {
++		tapeAction->setVisible( temporatapeOpen() );
++	} );
++	connect( tapeAction, &QAction::triggered, this, [this]() {
++		auto temporary = std::make_shared<QTemporaryDir>();
++		if ( !temporary->isValid() ) {
++			QMessageBox::warning( this, "Hydrogen", tr( "Cannot create a temporary WAV." ) );
++			return;
++		}
++		auto hydrogen = Hydrogen::get_instance();
++		if ( hydrogen->getAudioEngine()->getState() == H2Core::AudioEngine::State::Playing ) {
++			hydrogen->sequencer_stop();
++		}
++		const auto path = temporary->filePath( "Hydrogen.wav" );
++		ExportSongDialog dialog( this );
++		if ( !dialog.exportToTape( path ) ) {
++			return;
++		}
++		auto sender = new QProcess( this );
++		connect( sender, QOverload<int, QProcess::ExitStatus>::of( &QProcess::finished ), this,
++			[this, sender, temporary]( int code, QProcess::ExitStatus state ) {
++				if ( code || state != QProcess::NormalExit ) {
++					QMessageBox::warning( this, "Hydrogen",
++						tr( "Could not send audio to Temporatape.\n%1" )
++							.arg( QString::fromUtf8( sender->readAllStandardError() ).trimmed() ) );
++				} else {
++					statusBar()->showMessage( tr( "Sent to Temporatape" ), 5000 );
++				}
++				sender->deleteLater();
++			} );
++		connect( sender, &QProcess::errorOccurred, this, [this, sender]( QProcess::ProcessError error ) {
++			if ( error == QProcess::FailedToStart ) {
++				QMessageBox::warning( this, "Hydrogen", tr( "Could not start the Temporatape sender." ) );
++				sender->deleteLater();
++			}
++		} );
++		sender->start( "/usr/local/bin/temporatape-send",
++			{ path, "--name", QString( "Hydrogen · %1" ).arg( hydrogen->getSong()->getName() ),
++				"--focus-if-open" } );
++	} );
+ 	m_pFileMenu->addAction( tr( "Export &LilyPond File" ), this, SLOT( action_file_export_lilypond() ), QKeySequence( "Ctrl+L" ) );
+ 
+ 
+--- a/src/gui/src/ExportSongDialog.cpp
++++ b/src/gui/src/ExportSongDialog.cpp
+@@ -22,6 +22,7 @@
+ 
+ #include <QProgressBar>
+ #include <QLabel>
++#include <QTimer>
+ 
+ #include "CommonStrings.h"
+ #include "ExportSongDialog.h"
+@@ -144,6 +145,24 @@
+ 	}
+ }
+ 
++bool ExportSongDialog::exportToTape( const QString& filename )
++{
++	m_bTapeExport = true;
++	setWindowTitle( tr( "Sending to Temporatape" ) );
++	templateCombo->setCurrentIndex( 1 ); // 48 kHz, 16-bit stereo WAV
++	exportTypeCombo->setCurrentIndex( EXPORT_TO_SINGLE_TRACK );
++	exportNameTxt->setText( filename );
++	exportNameTxt->setReadOnly( true );
++	browseBtn->setEnabled( false );
++	templateCombo->setEnabled( false );
++	exportTypeCombo->setEnabled( false );
++	sampleRateCombo->setEnabled( false );
++	sampleDepthCombo->setEnabled( false );
++	QTimer::singleShot( 0, this, &ExportSongDialog::on_okBtn_clicked );
++	exec();
++	return m_bTapeComplete;
++}
++
+ QString ExportSongDialog::createDefaultFilename()
+ {
+ 	QString sDefaultFilename = m_pHydrogen->getSong()->getFilename();
+@@ -302,7 +321,9 @@
+ 		return;
+ 	}
+ 	
+-	saveSettingsToPreferences();
++	if ( !m_bTapeExport ) {
++		saveSettingsToPreferences();
++	}
+ 
+ 	auto pCommonStrings = HydrogenApp::get_instance()->getCommonStrings();
+ 
+@@ -428,6 +449,7 @@
+ 			QMessageBox::critical( this, "Hydrogen", tr( "Unable to export song" ) );
+ 			return;
+ 		}
++		m_bExporting = m_bTapeExport;
+ 		m_pHydrogen->startExportSong( filename );
+ 		return;
+ 	}
+@@ -734,6 +756,11 @@
+ {
+ 	m_pProgressBar->setValue( nValue );
+ 	if ( nValue == 100 ) {
++		if ( m_bTapeExport ) {
++			m_bTapeComplete = true;
++			closeExport();
++			return;
++		}
+ 
+ 		m_bExporting = false;
+ 
+--- a/src/gui/src/ExportSongDialog.h
++++ b/src/gui/src/ExportSongDialog.h
+@@ -51,6 +51,7 @@
+ 	public:
+ 		explicit ExportSongDialog(QWidget* parent);
+ 		~ExportSongDialog();
++		bool exportToTape( const QString& filename );
+ 
+ 		virtual void progressEvent( int nValue ) override;
+ 		void closeEvent( QCloseEvent* event ) override;
+@@ -83,6 +84,8 @@
+ 
+ 	void		closeExport();
+ 	
++	bool m_bTapeExport = false;
++	bool m_bTapeComplete = false;
+ 	bool					m_bExporting;
+ 	bool					m_bExportTrackouts;
+ 	bool					m_bOverwriteFiles;

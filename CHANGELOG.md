@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased — 2026-12-29
+
+- Include the current TempTape, TempSamp, TemporAcid and vendored FM338 desktop sources.
+- Add aligned stem/page transfers, cursor placement and native sample sharing.
+- Add TempTape group editing, stable scrolling, transport shortcuts and slice-local FX cards with parameter/whole-effect modulation.
+- Restore TemporAcid sessions and retain optional clean stereo float sample playback alongside its original 303 sound and effect racks.
+- Update FigSynth2 destinations, custom arpeggio input and alphabetical oscillator choices.
+- Include current mobile desktop controls, shared input, downloader and Vintage Obscura improvements.
+- Keep deployment URLs configurable and omit host audits, local build products and session data.
+
 ## Unreleased
 
 - Connect a local audio interface from the studio toolbar and select its named

@@ -43,6 +43,7 @@ pids+=("$!")
 /usr/bin/tint2 -c /etc/audacity-studio/tint2rc &
 pids+=("$!")
 /usr/local/libexec/audacity-studio-open-app audacity >/dev/null
+# Keep Caps Lock local to each guest while forwarding their typed letters.
 /usr/bin/x11vnc \
   -display :100 \
   -nopw \
@@ -52,6 +53,7 @@ pids+=("$!")
   -shared \
   -noxdamage \
   -xkb \
+  -remap Caps_Lock-NoSymbol \
   -repeat \
   -quiet &
 pids+=("$!")
