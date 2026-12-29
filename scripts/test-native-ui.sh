@@ -4,7 +4,7 @@ repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 qa_root="$(mktemp -d /tmp/temporaland-ui-XXXXXX)"
 trap 'rm -rf "$qa_root"' EXIT
 python="${NATIVE_TEST_PYTHON:-python3}"
-for test in native_tape_click_focus native_tape_lanes native_tape_multiselect native_tape_effect_rack; do
+for test in native_tape_click_focus native_tape_lanes native_tape_multiselect native_tape_effect_rack native_figsynth_keyboard; do
   test_home="$qa_root/$test"
   mkdir -p "$test_home"
   env GDK_BACKEND=x11 HOME="$test_home" XDG_DATA_HOME="$test_home/data" \

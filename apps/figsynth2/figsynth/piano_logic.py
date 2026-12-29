@@ -295,6 +295,8 @@ class PianoRollLogicMixin:
         self.status.set(f"Playing {len(hits)} piano-roll hit(s) at {bpm:.0f} BPM.")
 
     def stop_audio(self):
+        if getattr(self, "performance", None) is not None:
+            self.performance.stop()
         self._play_request += 1
         with self._stream_lock:
             self._stream_token += 1

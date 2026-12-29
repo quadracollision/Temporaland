@@ -65,6 +65,7 @@ from figsynth.piano_roll import PianoRoll
 from figsynth.piano_logic import PianoRollLogicMixin
 from figsynth.patches import INIT_PRESET, PatchLogicMixin
 from figsynth.recording import RecordingMixin
+from figsynth.performance_ui import KeyboardPanel
 from figsynth.sample_picker import pick_sample
 from figsynth.waveform import Waveform
 
@@ -212,6 +213,8 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin, RecordingMixin)
         self.tabs.add(main, text=" Instrument ")
         self.tabs.add(fx, text=" Effects ")
         self.tabs.add(oscillators, text=" Oscillators ")
+        self.performance = KeyboardPanel(self.tabs, self)
+        self.tabs.add(self.performance, text=" Keyboard ")
 
         wave_box = tk.LabelFrame(main, text="Sound", bg="#d7d7d7", padx=5, pady=5)
         wave_box.pack(fill="x", padx=6, pady=5)
@@ -1011,6 +1014,11 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin, RecordingMixin)
             f"({self.range_shift:+d} semitone offset).")
 
     def key_press(self, event):
+        performance = getattr(self, "performance", None)
+        if performance is not None and self.tabs.select() == str(performance):
+            if performance.key_press(event):
+                return "break"
+            return
         if event.keysym == "Escape" and self.pending_chop is not None:
             self.pending_chop = None
             self.status.set("Chop assignment canceled.")

@@ -42,6 +42,25 @@ Use **Save patch…** to store the current sound as a versioned `.fig` file.
 values, effect assignments, trim and LFO settings, or the referenced sample.
 Sample audio is referenced rather than embedded so patch files remain small.
 
+## Cached keyboard performance
+
+Open **Keyboard** to turn computer keys into instant, polyphonic sample triggers.
+Set up a sound in Instrument/Effects, select a letter, enter notes such as
+`C4 Eb4 G4`, and click **Render & assign**. Q can play that whole chord; separate
+assignments such as Q = C4, W = Eb4 and E = G4 work too. **Use current notes**
+copies the current Instrument notes/chord into the editor.
+
+While this tab is selected and **Play assigned keys** is enabled, pressing an
+assigned key plays its complete cached sound. Multiple keys overlap. Holding a
+key does not repeat it; release and press again to retrigger. **Stop all** or
+Escape silences the voices. Typing in fields leaves playback alone.
+
+The sound and active effects are baked once at assignment time. Editing or
+loading another instrument does not change existing keys. Assignments live in
+memory for this session, with a 64 MB bank limit and up to 32 overlapping voices.
+They are not embedded in `.fig` patch files. Return to Instrument for the usual
+render-on-keypress controls.
+
 ## Source layout
 
 `main.py` is the executable entry point and application
