@@ -4,29 +4,22 @@ set -euo pipefail
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
-for script in scripts/*.sh xpra/*.sh fm338-desktop/desktop/*.sh; do
+while IFS= read -r -d '' script; do
   bash -n "$script"
-done
-python3 -m py_compile \
-  xpra/audacity-studio-apps.py \
-  xpra/audacity-studio-collab.py \
-  xpra/audacity-studio-web.py \
-  xpra/figlib-sampler/figlib-sampler.py \
-  xpra/figlib-sampler/figsynth/*.py \
-  xpra/openrb-338/openrb-figlib-kit.py \
-  xpra/temporaman-downloader.py
-python3 -m compileall -q jojobeans/temporatape xpra/mobile
-python3 -m py_compile xpra/sample_share.py xpra/temporaman_vintage*.py xpra/temporaman-mobile.py xpra/temporaman-window.py
-python3 -m unittest discover -s xpra/figlib-sampler/tests
-python3 -m unittest discover -s xpra/tests -p 'test_*.py'
-for script in xpra/*.js xpra/mobile-ui/*.js; do
+done < <(find scripts deploy services -type f \( -name '*.sh' -o -name 'audacity-studio-launch' -o -name 'audacity-studio-open-app' \) -print0)
+bash -n apps/fm338/desktop/build.sh
+python3 -m compileall -q apps/figsynth2 apps/temptape apps/downloader apps/speech apps/vintage-obscura libs/runtime libs/sample-transfer services integrations/openrb338 integrations/audacity deploy tests
+python3 -m unittest discover -s tests/figsynth2
+python3 -m unittest discover -s tests/unit
+while IFS= read -r -d '' script; do
   node --check "$script"
-done
-node --check xpra/audio-input.js
+done < <(find web -name '*.js' -print0)
+node tests/integration/native-mobile.mjs
+python3 deploy/stage-assets.py
 
-if [[ ! -s xpra/audacity-plugins/peteshift.ny ]] ||
-   ! grep -q '^\$name "PeteShift"' xpra/audacity-plugins/peteshift.ny ||
-   ! grep -q '^\$author "Jacob Pereira"' xpra/audacity-plugins/peteshift.ny; then
+if [[ ! -s integrations/audacity/plugins/peteshift.ny ]] ||
+   ! grep -q '^\$name "PeteShift"' integrations/audacity/plugins/peteshift.ny ||
+   ! grep -q '^\$author "Jacob Pereira"' integrations/audacity/plugins/peteshift.ny; then
   printf 'PeteShift Audacity plug-in is missing or has invalid metadata.\n' >&2
   exit 1
 fi

@@ -1,6 +1,6 @@
 # Configure Kasm for shared Audacity
 
-These steps begin after `scripts/install-kasm-host.sh` completes on a dedicated server.
+These steps begin after `deploy/kasm/install-kasm-host.sh` completes on a dedicated server.
 
 ## 1. Secure the installation
 

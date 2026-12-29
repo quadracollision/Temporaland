@@ -1,7 +1,6 @@
-# Uploading this folder to GitHub
+# Getting the repository onto GitHub
 
-Upload the **contents** of the `temporaman-shrine` folder as the repository
-root. Do not upload its parent `github-upload` folder.
+Use this checkout or the contents of a source release archive as the repository root. App sources are under `apps/`; shared code is under `libs/`. See [architecture](architecture.md) for the full map.
 
 The repository contains the complete Ubuntu 24.04 installer, web interface,
 systemd and Nginx configuration, Audacity PeteShift plug-in, FigSynth2 and
@@ -13,7 +12,7 @@ After cloning the repository onto an Ubuntu 24.04 server:
 
 ```bash
 ./scripts/validate-repository.sh
-sudo env STUDIO_URL=https://studio.example.com/temporaman/ ./xpra/install-lightweight-studio.sh
+sudo env STUDIO_URL=https://studio.example.com/temporaman/ ./deploy/install.sh
 ```
 
 Include `/etc/nginx/snippets/temporaman.conf` in the site’s HTTPS nginx server

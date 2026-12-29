@@ -2,6 +2,9 @@
 
 ## Unreleased — 2026-12-29
 
+- Organize sources into apps, shared libraries, web, services, integrations and deployment directories. Preserve installed paths and file formats.
+- Add root build targets, installer staging checks and private native-interface regression tests.
+
 - Include the current TempTape, TempSamp, TemporAcid and vendored FM338 desktop sources.
 - Add aligned stem/page transfers, cursor placement and native sample sharing.
 - Add TempTape group editing, stable scrolling, transport shortcuts and slice-local FX cards with parameter/whole-effect modulation.

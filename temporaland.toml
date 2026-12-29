@@ -1,0 +1,4 @@
+# Repository layout marker; runtime data lives outside this checkout.
+[workspace]
+name = "Temporaland"
+layout_version = 1

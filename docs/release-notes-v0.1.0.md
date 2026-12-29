@@ -52,7 +52,7 @@ transfer, and optional exclusive-control handoff.
 ```bash
 tar -xzf temporaman-shrine-v0.1.0.tar.gz
 cd temporaman-shrine-v0.1.0
-sudo ./xpra/install-lightweight-studio.sh
+sudo ./deploy/install.sh
 ```
 
 The installer generates the initial studio password when none exists. It does

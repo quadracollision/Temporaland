@@ -24,6 +24,13 @@ tar \
   --exclude='github-upload' \
   --exclude='uploads' \
   --exclude='__pycache__' \
+  --exclude='build' \
+  --exclude='*.o' \
+  --exclude='*.so' \
+  --exclude='*.class' \
+  --exclude='*.jar' \
+  --exclude='*.pd_linux' \
+  --exclude='*.pyc' \
   --transform="s#^\.#temporaman-shrine-v${version}#" \
   -czf "$archive" -C "$repo_root" .
 
