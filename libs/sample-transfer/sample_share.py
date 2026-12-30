@@ -8,6 +8,7 @@ import re
 import shutil
 import socket
 import subprocess
+import sys
 import time
 import uuid
 import wave
@@ -145,11 +146,24 @@ def export_source(source, mode='sample'):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--source', choices=APPS, required=True)
+    parser.add_argument('--source', choices=APPS)
     parser.add_argument('--target', choices=APPS)
     parser.add_argument('--file', type=Path)
     parser.add_argument('--name')
+    parser.add_argument('--direct', action='store_true',
+                        help='Send an already-rendered file without another dialog')
     args = parser.parse_args()
+    if not args.source and not args.file:
+        parser.error('Supply --source or an already-rendered --file')
+    if args.direct:
+        if not args.file or not args.target:
+            parser.error('--direct requires --file and --target')
+        try:
+            print(send_file(args.file, args.target, args.name))
+            return 0
+        except Exception as error:
+            print(str(error), file=sys.stderr)
+            return 1
     import gi
     gi.require_version('Gtk', '3.0')
     from gi.repository import Gtk, GLib
@@ -220,4 +234,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(main())

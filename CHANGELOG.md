@@ -2,6 +2,8 @@
 
 ## Unreleased — 2026-12-29
 
+- Add Hydrogen song exports to empty TempSamp pads and TemporAcid sample channels alongside TempTape.
+
 - Add FigSynth2's cached Keyboard performance tab: assign rendered notes or chords to letter/number keys and play overlapping sounds without rendering on each press.
 
 - Organize sources into apps, shared libraries, web, services, integrations and deployment directories. Preserve installed paths and file formats.

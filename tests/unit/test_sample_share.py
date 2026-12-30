@@ -2,6 +2,8 @@ from pathlib import Path
 import sys
 import tempfile
 from unittest import TestCase, mock
+import contextlib
+import io
 import wave
 
 _REPO = Path(__file__).resolve().parents[2]
@@ -11,6 +13,34 @@ configure(__file__, apps=("temptape", "figsynth2"))
 import sample_share
 
 class SampleShareTests(TestCase):
+    def test_direct_rendered_file_send_needs_no_source_app_or_gtk(self):
+        for destination in ('sampler', 'acid'):
+            with self.subTest(destination=destination), \
+                 mock.patch.object(sample_share.sys, 'argv', ['sender', '--file', '/tmp/Hydrogen.wav',
+                     '--target', destination, '--name', 'Hydrogen song', '--direct']), \
+                 mock.patch.object(sample_share, 'send_file', return_value='Sent') as send, \
+                 mock.patch.dict(sample_share.sys.modules, {'gi': None}), \
+                 contextlib.redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(sample_share.main(), 0)
+                send.assert_called_once_with(Path('/tmp/Hydrogen.wav'), destination, 'Hydrogen song')
+                self.assertIn('Sent', output.getvalue())
+
+    def test_direct_failure_returns_error_to_the_exporting_app(self):
+        with mock.patch.object(sample_share.sys, 'argv', ['sender', '--file', '/tmp/Hydrogen.wav',
+                     '--target', 'sampler', '--direct']), \
+             mock.patch.object(sample_share, 'send_file', side_effect=ValueError('No empty pads')), \
+             contextlib.redirect_stderr(io.StringIO()) as error:
+            self.assertEqual(sample_share.main(), 1)
+            self.assertIn('No empty pads', error.getvalue())
+
+    def test_direct_send_requires_file_and_destination(self):
+        for args in (['--direct'], ['--file', '/tmp/Hydrogen.wav', '--direct'],
+                     ['--source', 'acid', '--target', 'sampler', '--direct']):
+            with self.subTest(args=args), mock.patch.object(sample_share.sys, 'argv', ['sender', *args]), \
+                 contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as failure:
+                sample_share.main()
+            self.assertEqual(failure.exception.code, 2)
+
     def test_invalid_wave_is_rejected_before_launch(self):
         with tempfile.TemporaryDirectory() as root:
             file=Path(root)/'bad.wav';file.write_bytes(b'not audio')
