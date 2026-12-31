@@ -79,6 +79,17 @@ Capture and playback stream through files in small blocks, so long takes do
 not accumulate in RAM. Leaving Keyboard finishes the current recording. Takes
 remain available until the app closes; export a take to keep it.
 
+### Playing alongside the other apps
+
+Right-click **Play arpeggio**, **Play assigned keys**, **Play selected**, or
+**Play take** for **TempTape**, **TemporAcid** and **TempSamp** playback controls.
+Start a backing app there, then play FigSynth normally over the shared output.
+TempTape plays from its cursor; TemporAcid offers sequence/page playback and
+TempSamp offers pattern/song playback. Each submenu also has Stop. Play opens
+the selected app if needed, and leaves an already-playing source running.
+The usual left-click actions stay unchanged. Live takes capture the FigSynth
+part, so they can be placed alongside the backing tracks afterward.
+
 ## Source layout
 
 `main.py` is the executable entry point and application

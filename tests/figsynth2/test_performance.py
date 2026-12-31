@@ -72,6 +72,7 @@ class PerformanceTests(TestCase):
             for _ in range(100):
                 player.trigger(item)
         factory.assert_called_once()
+        self.assertEqual(factory.call_args.kwargs['pipesize'], 4096)
         self.assertIn('--device=private-test-sink', factory.call_args.args[0])
         self.assertEqual(len(player.mixer.voices), 32)
         player.close()

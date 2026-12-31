@@ -66,6 +66,7 @@ from figsynth.piano_logic import PianoRollLogicMixin
 from figsynth.patches import INIT_PRESET, PatchLogicMixin
 from figsynth.recording import RecordingMixin
 from figsynth.performance_ui import KeyboardPanel
+from figsynth.playback_menu import PlaybackMenu
 from figsynth.sample_picker import pick_sample
 from figsynth.waveform import Waveform
 
@@ -160,6 +161,7 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin, RecordingMixin)
         self._wave_generation = 0
         self._wave_quick_busy = False
         self._wave_quick_pending = False
+        self.playback_menu = PlaybackMenu(root, self.status)
         self._build()
         self.new_sound()
         root.bind("<KeyPress>", self.key_press)
@@ -316,6 +318,7 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin, RecordingMixin)
         self.arp_play_button = tk.Button(
             arpbar, text="Play arpeggio", command=self.play_arpeggio)
         self.arp_play_button.pack(side="left", padx=3)
+        self.playback_menu.attach(self.arp_play_button)
         tk.Button(arpbar, text="Clear order", command=self.clear_arp_order).pack(
             side="left", padx=3)
         tk.Label(arpbar, text="BPM", bg="#d7d7d7").pack(side="left", padx=(12, 2))

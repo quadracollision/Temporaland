@@ -2,6 +2,8 @@
 
 ## Unreleased — 2026-12-29
 
+- Add right-click backing playback controls to FigSynth Play buttons for TempTape, TemporAcid and TempSamp.
+
 - Make FigSynth library chords editable on the piano, with explicit root selection and separate arpeggio ordering.
 - Record cached Keyboard performances internally and replay, export or send the finished take without re-rendering.
 

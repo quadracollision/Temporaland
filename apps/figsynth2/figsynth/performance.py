@@ -138,7 +138,7 @@ class KeyboardPlayer:
                  f"--rate={self.rate}", "--channels=2", f"--device={self.sink}",
                  "--latency-msec=25", "--process-time-msec=10"],
                 stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL, bufsize=0)
+                stderr=subprocess.DEVNULL, bufsize=0, pipesize=4096)
             threading.Thread(target=self._write, args=(self.process,), daemon=True).start()
 
     def trigger(self, assignment):

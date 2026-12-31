@@ -28,7 +28,7 @@ def init_sound(app):
     app.genre.set(module.INIT_PRESET)
     new_sound(app)
 with mock.patch.object(module.App, 'new_sound', init_sound), mock.patch.object(module.App, '_fit_desktop'), \
-     mock.patch.object(module.App, '_update_synth_preview'):
+     mock.patch.object(module.App, '_update_synth_preview'), mock.patch.object(module.App, 'schedule_waveform'):
     app = module.App(root)
 app.schedule_waveform = mock.Mock()  # This test drives Tk with update(), not its threaded mainloop.
 panel = app.performance
@@ -88,6 +88,20 @@ try:
         assert key in panel.bank.assignments, app.status.get()
     assert panel.bank.assignments['q'].notes == (60, 63, 67)
     assert panel.table.get_children() == ('q', 'w', 'e')
+    backing = []
+    app.playback_menu.sender = lambda source, action: backing.append((source, action)) or 'Backing playback started'
+    for button in (panel.assigned_keys_button, panel.selected_play_button, panel.take_play_button, app.arp_play_button):
+        before = len(backing)
+        button.event_generate('<Button-3>', rootx=100, rooty=100)
+        pump(.02)
+        menu = app.playback_menu.menu
+        assert menu is not None
+        assert [menu.entrycget(index, 'label') for index in (2, 3, 4)] == ['TempTape', 'TemporAcid', 'TempSamp']
+        tape_menu = menu.nametowidget(menu.entrycget(2, 'menu'))
+        tape_menu.invoke(0)
+        wait(lambda: len(backing) > before)
+        assert backing[-1] == ('tape', 'play')
+        menu.unpost()
     if real_audio:
         recording = tempfile.TemporaryFile()
         monitor = subprocess.Popen(['parec', '--raw', '--format=float32le', '--rate=44100',
@@ -102,6 +116,10 @@ try:
          mock.patch.object(panel.player, 'trigger', wraps=panel.player.trigger) as trigger:
         panel.toggle_take()
         assert panel.player.recorder.recording
+        if real_audio:
+            wait(lambda: panel.player.recorder.frames > 0)
+        else:
+            panel.player.mix_chunk(1)
         for key in ('q', 'q', 'w', 'e'):
             root.event_generate('<KeyPress-'+key+'>')
         pump(.03)
@@ -178,7 +196,7 @@ try:
     panel.remove()
     assert set(panel.bank.assignments) == {'q', 'e'}
     assert not errors, errors
-    print('PASS: editable library chords, cached polyphonic keys, internal take recording/replay/export/send, repeat suppression, typing, failed-replacement recovery and tab switches')
+    print('PASS: editable chords, cached keys, live takes, backing-app right-click playback menus, typing and tab switches')
 finally:
     if recording:
         if monitor.poll() is None:

@@ -36,8 +36,10 @@ class KeyboardPanel(tk.Frame):
 
         row = tk.Frame(self, bg="#d7d7d7")
         row.pack(fill="x", padx=12, pady=10)
-        tk.Checkbutton(row, text="Play assigned keys", variable=self.enabled,
-                       bg="#d7d7d7", command=self.mode_changed).pack(side="left")
+        self.assigned_keys_button = tk.Checkbutton(row, text="Play assigned keys", variable=self.enabled,
+                                                   bg="#d7d7d7", command=self.mode_changed)
+        self.assigned_keys_button.pack(side="left")
+        app.playback_menu.attach(self.assigned_keys_button)
         tk.Button(row, text="Stop all", command=self.stop).pack(side="right")
         tk.Label(self, bg="#d7d7d7", anchor="w", justify="left",
                  text="Set a sound in Instrument, then render a note or chord onto a key.\n"
@@ -75,7 +77,9 @@ class KeyboardPanel(tk.Frame):
         self.table.bind("<Double-1>", lambda _: self.play_selected())
         actions = tk.Frame(self, bg="#d7d7d7")
         actions.pack(fill="x", padx=12, pady=8)
-        tk.Button(actions, text="Play selected", command=self.play_selected).pack(side="left")
+        self.selected_play_button = tk.Button(actions, text="Play selected", command=self.play_selected)
+        self.selected_play_button.pack(side="left")
+        app.playback_menu.attach(self.selected_play_button)
         tk.Button(actions, text="Remove selected", command=self.remove).pack(side="left", padx=6)
         tk.Label(actions, textvariable=self.info, bg="#d7d7d7").pack(side="right")
         take = tk.LabelFrame(self, text="Live take", bg="#d7d7d7")
@@ -84,6 +88,7 @@ class KeyboardPanel(tk.Frame):
         self.take_record_button.pack(side="left", padx=6, pady=8)
         self.take_play_button = tk.Button(take, text="Play take", command=self.play_take, state="disabled")
         self.take_play_button.pack(side="left", padx=4)
+        app.playback_menu.attach(self.take_play_button)
         self.take_export_button = tk.Button(take, text="Export take…", command=self.export_take, state="disabled")
         self.take_export_button.pack(side="left", padx=4)
         self.take_send_button = tk.Menubutton(take, text="Send take to…", relief="raised", state="disabled")
