@@ -50,6 +50,11 @@ Set up a sound in Instrument/Effects, select a letter, enter notes such as
 assignments such as Q = C4, W = Eb4 and E = G4 work too. **Use current notes**
 copies the current Instrument notes/chord into the editor.
 
+**Chord Library…** lets you choose a root and a chord. On Instrument, choosing
+a library chord selects its notes with **Edit notes** enabled: click the piano
+keys to add/remove notes. **Set note order** switches to arpeggio ordering.
+On Keyboard, the library fills the Notes field, which you can also edit directly.
+
 While this tab is selected and **Play assigned keys** is enabled, pressing an
 assigned key plays its complete cached sound. Multiple keys overlap. Holding a
 key does not repeat it; release and press again to retrigger. **Stop all** or
@@ -60,6 +65,19 @@ loading another instrument does not change existing keys. Assignments live in
 memory for this session, with a 64 MB bank limit and up to 32 overlapping voices.
 They are not embedded in `.fig` patch files. Return to Instrument for the usual
 render-on-keypress controls.
+
+### Recording a live take
+
+In Keyboard, press **Record take**, play the assigned keys, then press
+**Stop recording**. The take captures this keyboard mix internally, including
+overlapping sounds and pauses; it does not record other desktop applications.
+**Play take** auditions it. **Export take…** writes WAV or MP3, and **Send take
+to…** sends it to TempTape, TempSamp or TemporAcid. The top export/send buttons
+also use the recorded take while Keyboard is selected.
+
+Capture and playback stream through files in small blocks, so long takes do
+not accumulate in RAM. Leaving Keyboard finishes the current recording. Takes
+remain available until the app closes; export a take to keep it.
 
 ## Source layout
 

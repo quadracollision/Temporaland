@@ -11,8 +11,10 @@ import subprocess
 import threading
 
 import numpy as np
+import soundfile as sf
 
 from .music import note_name
+from .performance_take import TakeRecorder
 
 KEYS = string.ascii_lowercase + string.digits
 MAX_BANK_BYTES = 64 * 1024 * 1024
@@ -121,6 +123,8 @@ class KeyboardPlayer:
         self.process = None
         self.lock = threading.Lock()
         self.error = None
+        self.recorder = TakeRecorder(rate)
+        self.take_reader = None
 
     def start(self):
         with self.lock:
@@ -141,12 +145,55 @@ class KeyboardPlayer:
         self.start()
         self.mixer.trigger(assignment.audio)
 
+    def start_recording(self):
+        self.start()
+        with self.lock:
+            self.stop_take()
+            self.recorder.start()
+
+    def play_take(self):
+        if self.recorder.recording or self.recorder.path is None:
+            return
+        self.start()
+        with self.lock:
+            self.mixer.stop()
+            self.stop_take()
+            self.take_reader = sf.SoundFile(str(self.recorder.path))
+
+    def stop_take(self):
+        # Callers serialize file-reader access with the output thread.
+        if self.take_reader is not None:
+            self.take_reader.close()
+            self.take_reader = None
+
+    def stop(self):
+        self.mixer.stop()
+        with self.lock:
+            self.stop_take()
+
+    def mix_chunk(self, frames, expected_process=None):
+        with self.lock:
+            if expected_process is not None and expected_process is not self.process:
+                return None
+            audio = self.mixer.read(frames)
+            if self.take_reader is not None:
+                block = self.take_reader.read(frames, dtype='float32', always_2d=True)
+                audio[:len(block)] += block
+                if len(block) < frames:
+                    self.stop_take()
+            audio = np.clip(audio, -1, 1)
+            self.recorder.write(audio)
+            return audio
+
     def _write(self, process):
         try:
             while process.poll() is None:
                 # PulseAudio's small output buffer paces this persistent stream,
                 # including silence between presses. No per-key processes.
-                pcm = (self.mixer.read(256) * 32767).astype("<i2").tobytes()
+                audio = self.mix_chunk(256, process)
+                if audio is None:
+                    break
+                pcm = (audio * 32767).astype("<i2").tobytes()
                 remaining = memoryview(pcm)
                 while remaining:
                     written = process.stdin.write(remaining)
@@ -157,6 +204,8 @@ class KeyboardPlayer:
             if process is self.process:
                 self.error = f"Keyboard audio stopped: {error}. Check the shared playback device."
         finally:
+            if process is self.process:
+                self.recorder.stop()
             try:
                 process.stdin.close()
             except (OSError, ValueError):
@@ -169,6 +218,8 @@ class KeyboardPlayer:
         with self.lock:
             process, self.process = self.process, None
             self.mixer.stop()
+            self.stop_take()
+            self.recorder.stop()
             if process is not None and process.poll() is None:
                 process.terminate()
                 try:

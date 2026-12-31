@@ -31,6 +31,11 @@ PLAYBACK_LATENCY_MS = 25
 WET_CACHE_BYTES = 16 * 1024 * 1024
 
 
+def keyboard_panel(app):
+    panel = getattr(app, "performance", None)
+    return panel if panel is not None and app.tabs.select() == str(panel) else None
+
+
 def tape_is_open():
     root = Path(os.environ.get("TEMPORATAPE_HOME", Path.home() / ".local/share/temporatape"))
     try:
@@ -387,6 +392,9 @@ class AudioLogicMixin:
             self._stream_position = min(position, max(0, len(audio) - 1))
 
     def export(self):
+        panel = keyboard_panel(self)
+        if panel is not None:
+            return panel.export_take()
         if self._export_busy:
             self.status.set("A sample is already being saved.")
             return
@@ -425,6 +433,9 @@ class AudioLogicMixin:
                                export_loops), daemon=True).start()
 
     def send_sample_to(self, target=None):
+        panel = keyboard_panel(self)
+        if panel is not None:
+            return panel.send_take(target)
         helper = os.environ.get("TEMP_SUITE_SEND", "/usr/local/libexec/temporaman-send-sample")
         command = [helper, "--source", "figsynth"]
         if target:
@@ -436,6 +447,9 @@ class AudioLogicMixin:
             self.status.set(f"Could not send sample: {error}")
 
     def send_to_tape(self):
+        panel = keyboard_panel(self)
+        if panel is not None:
+            return panel.send_take("tape")
         if self._export_busy:
             self.status.set("A sample is already being saved.")
             return

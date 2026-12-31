@@ -64,6 +64,7 @@ class PerformanceTests(TestCase):
         process.poll.return_value = None
         factory = mock.Mock(return_value=process)
         player = self.performance.KeyboardPlayer('private-test-sink', popen=factory)
+        self.addCleanup(player.recorder.close)
         bank = self.performance.KeyboardBank()
         item = bank.assign('q', (60,), 'test', np.full((100, 2), .1))
         with mock.patch.object(self.performance.threading.Thread, 'start'):

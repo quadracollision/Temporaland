@@ -13,6 +13,7 @@ import tkinter as tk
 from unittest import mock
 
 import numpy as np
+import soundfile as sf
 
 root_path = Path(__file__).resolve().parents[2]
 entrypoint = os.environ.get('FIGSYNTH_TEST_ENTRYPOINT', root_path/'apps/figsynth2/main.py')
@@ -26,8 +27,10 @@ new_sound = module.App.new_sound
 def init_sound(app):
     app.genre.set(module.INIT_PRESET)
     new_sound(app)
-with mock.patch.object(module.App, 'new_sound', init_sound), mock.patch.object(module.App, '_fit_desktop'):
+with mock.patch.object(module.App, 'new_sound', init_sound), mock.patch.object(module.App, '_fit_desktop'), \
+     mock.patch.object(module.App, '_update_synth_preview'):
     app = module.App(root)
+app.schedule_waveform = mock.Mock()  # This test drives Tk with update(), not its threaded mainloop.
 panel = app.performance
 real_audio = os.environ.get('FIGSYNTH_REAL_AUDIO_TEST') == '1'
 if not real_audio:
@@ -48,6 +51,33 @@ def wait(test):
 recording = None
 try:
     app.duration.set('.3')
+    app.arpeggiator.set(True)
+    app.show_chord_library()
+    pump()
+    library = next(w for w in root.winfo_children() if isinstance(w, tk.Toplevel) and w.title() == 'Chord Library')
+    def descendants(widget):
+        for child in widget.winfo_children():
+            yield child
+            yield from descendants(child)
+    children = list(descendants(library))
+    root_picker = next(w for w in children if w.winfo_class() == 'TCombobox')
+    root_picker.set('C4')
+    root_picker.event_generate('<<ComboboxSelected>>')
+    tree = next(w for w in children if w.winfo_class() == 'Treeview')
+    rows = [item for group in tree.get_children() for item in tree.get_children(group)]
+    minor = next(item for item in rows if tree.item(item, 'text') == 'Minor')
+    tree.selection_set(minor)
+    pump()
+    next(w for w in children if w.winfo_class() == 'TButton' and w.cget('text') == 'Use chord').invoke()
+    pump()
+    assert app.custom_notes == {60, 63, 67} and app.edit_chord.get()
+    with mock.patch.object(app, 'play'):
+        app.trigger_key(63)
+        app.trigger_key(65)
+    assert app.current_notes == [60, 65, 67]
+    panel.use_current()
+    assert panel.notes.get() == 'C4 F4 G4'
+    app.arpeggiator.set(False)
     app.tabs.select(panel)
     pump()
     for key, notes in [('q', 'C4 Eb4 G4'), ('w', 'Eb4'), ('e', 'G4')]:
@@ -70,6 +100,8 @@ try:
     with mock.patch.object(app, 'render', side_effect=AssertionError('Rendered on key press')), \
          mock.patch.object(app, 'play', side_effect=AssertionError('Used live render path')), \
          mock.patch.object(panel.player, 'trigger', wraps=panel.player.trigger) as trigger:
+        panel.toggle_take()
+        assert panel.player.recorder.recording
         for key in ('q', 'q', 'w', 'e'):
             root.event_generate('<KeyPress-'+key+'>')
         pump(.03)
@@ -82,7 +114,16 @@ try:
         assert trigger.call_count == 4
         if not real_audio:
             assert len(panel.player.mixer.voices) == 4
+            panel.player.mix_chunk(512)
         pump(.4)
+        assert panel.player.recorder.recording, (panel.player.recorder.frames, panel.player.error,
+                                                panel.player.recorder.error, app.status.get())
+        panel.toggle_take()
+        take = panel.player.recorder.path
+        assert take is not None and not panel.player.recorder.recording, (panel.player.recorder.frames,
+            panel.player.error, panel.player.recorder.error, app.status.get())
+        take_audio, rate = sf.read(take, always_2d=True)
+        assert len(take_audio) and np.max(np.abs(take_audio)) > .0001
         assert not panel.player.error, panel.player.error
         # Text fields and Ctrl shortcuts never trigger sound.
         entry = next(w for w in panel.winfo_children() if isinstance(w, tk.LabelFrame))
@@ -93,6 +134,24 @@ try:
         root.event_generate('<Control-KeyPress-c>')
         pump()
         assert trigger.call_count == 4
+        from figsynth import performance_ui
+        with tempfile.TemporaryDirectory() as output:
+            export = Path(output)/'live.wav'
+            with mock.patch.object(performance_ui, 'EXPORTS', output), \
+                 mock.patch.object(performance_ui.filedialog, 'asksaveasfilename', return_value=str(export)):
+                app.export()  # Toolbar export must export the take, not another note.
+                wait(lambda: not panel.take_busy)
+            assert export.read_bytes() == take.read_bytes()
+            with mock.patch.object(performance_ui, 'send_take_file') as send:
+                app.send_sample_to('sampler')
+                wait(lambda: not panel.take_busy)
+                send.assert_called_once_with(take, 'sampler')
+        panel.play_take()
+        if not real_audio:
+            replay = panel.player.mix_chunk(len(take_audio)+256)
+            np.testing.assert_allclose(replay[:len(take_audio)], take_audio, atol=1e-7)
+        pump(.1)
+        panel.stop()
     if real_audio:
         monitor.terminate()
         monitor.wait(timeout=3)
@@ -119,7 +178,7 @@ try:
     panel.remove()
     assert set(panel.bank.assignments) == {'q', 'e'}
     assert not errors, errors
-    print('PASS: Tk chord/single-note assignments, cached polyphonic keyboard playback, repeat suppression, typing, failed-replacement recovery, tab switches and removal')
+    print('PASS: editable library chords, cached polyphonic keys, internal take recording/replay/export/send, repeat suppression, typing, failed-replacement recovery and tab switches')
 finally:
     if recording:
         if monitor.poll() is None:

@@ -3,11 +3,15 @@
 import os
 import queue
 import threading
+import time
 import tkinter as tk
 from tkinter import ttk
 
-from .audio_logic import PULSE_SINK, RATE
-from .music import notes_label
+from .audio_logic import EXPORTS, PULSE_SINK, RATE, tape_is_open
+from .music import CHORDS, notes_label
+from .chord_library import open_chord_library
+from . import file_picker as filedialog
+from .performance_take import export_take as export_take_file, send_take as send_take_file
 from .performance import (KEYS, KeyboardBank, KeyboardPlayer, capture_sound,
                           parse_notes, render_assignment)
 
@@ -26,6 +30,9 @@ class KeyboardPanel(tk.Frame):
         self.results = queue.Queue()
         self.busy = False
         self.closed = False
+        self.take_busy = False
+        self.take_results = queue.Queue()
+        self.take_text = tk.StringVar(master=self, value="No take recorded.")
 
         row = tk.Frame(self, bg="#d7d7d7")
         row.pack(fill="x", padx=12, pady=10)
@@ -46,6 +53,7 @@ class KeyboardPanel(tk.Frame):
         tk.Button(editor, text="Use current notes", command=self.use_current).grid(row=0, column=4, padx=6)
         self.render_button = tk.Button(editor, text="Render & assign", command=self.assign)
         self.render_button.grid(row=0, column=5, padx=6)
+        tk.Button(editor, text="Chord Library…", command=self.choose_chord).grid(row=2, column=3, sticky="w", pady=(0, 8))
         editor.columnconfigure(3, weight=1)
         tk.Label(editor, bg="#d7d7d7", anchor="w",
                  text="Examples: Q → C4 Eb4 G4 (chord), or Q → C4, W → Eb4, E → G4 (separate keys).").grid(
@@ -70,6 +78,21 @@ class KeyboardPanel(tk.Frame):
         tk.Button(actions, text="Play selected", command=self.play_selected).pack(side="left")
         tk.Button(actions, text="Remove selected", command=self.remove).pack(side="left", padx=6)
         tk.Label(actions, textvariable=self.info, bg="#d7d7d7").pack(side="right")
+        take = tk.LabelFrame(self, text="Live take", bg="#d7d7d7")
+        take.pack(fill="x", padx=12, pady=(0, 8))
+        self.take_record_button = tk.Button(take, text="Record take", command=self.toggle_take)
+        self.take_record_button.pack(side="left", padx=6, pady=8)
+        self.take_play_button = tk.Button(take, text="Play take", command=self.play_take, state="disabled")
+        self.take_play_button.pack(side="left", padx=4)
+        self.take_export_button = tk.Button(take, text="Export take…", command=self.export_take, state="disabled")
+        self.take_export_button.pack(side="left", padx=4)
+        self.take_send_button = tk.Menubutton(take, text="Send take to…", relief="raised", state="disabled")
+        self.take_send_menu = tk.Menu(self.take_send_button, tearoff=False)
+        for target, label in (("tape", "TempTape"), ("sampler", "TempSamp"), ("acid", "TemporAcid")):
+            self.take_send_menu.add_command(label=label, command=lambda t=target: self.send_take(t))
+        self.take_send_button.configure(menu=self.take_send_menu)
+        self.take_send_button.pack(side="left", padx=4)
+        tk.Label(take, textvariable=self.take_text, bg="#d7d7d7").pack(side="right", padx=8)
         tk.Label(self, bg="#d7d7d7", anchor="w",
                  text="Assignments last for this session and stay unchanged when you edit the instrument. Render again to replace a key.").pack(
                      fill="x", padx=16, pady=(0, 10))
@@ -96,6 +119,15 @@ class KeyboardPanel(tk.Frame):
 
     def use_current(self):
         self.notes.set(notes_label(self.app.current_notes).replace(" + ", " "))
+
+    def choose_chord(self):
+        open_chord_library(self.app.root, "Custom chord", self.app.current_note, self.use_library_chord)
+
+    def use_library_chord(self, choice, root_note):
+        shape = choice.removeprefix("Chord — ")
+        if shape in CHORDS:
+            self.notes.set(notes_label(root_note + step for step in CHORDS[shape]
+                                      if 0 <= root_note + step <= 127).replace(" + ", " "))
 
     def selected(self, _event=None):
         selected = self.table.selection()
@@ -156,7 +188,97 @@ class KeyboardPanel(tk.Frame):
         if self.player.error:
             self.app.status.set(self.player.error)
             self.player.error = None
+        self.poll_take()
         self.poll_id = self.after(50, self.poll)
+
+    def toggle_take(self):
+        if self.take_busy:
+            return
+        try:
+            if self.player.recorder.recording:
+                self.player.recorder.stop()
+                self.app.status.set("Take recorded. Play, export or send it below.")
+            else:
+                self.player.start_recording()
+                self.table.focus_set()
+                self.app.status.set("Recording the Keyboard mix. Play your assigned keys, then press Stop recording.")
+        except (OSError, RuntimeError) as error:
+            self.app.status.set(f"Could not record take: {error}")
+        self.poll_take()
+
+    def poll_take(self):
+        recorder = self.player.recorder
+        recording = recorder.recording
+        frames = recorder.frames if recording else recorder.completed_frames
+        self.take_text.set(f"{'Recording' if recording else 'Take'}: {frames/RATE:.1f}s"
+                           if frames or recording else "No take recorded.")
+        self.take_record_button.configure(text="Stop recording" if recording else "Record take",
+                                           state="disabled" if self.take_busy else "normal",
+                                           bg="#f4b8b8" if recording else "#d7d7d7")
+        ready = recorder.path is not None and not recording and not self.take_busy
+        for button in (self.take_play_button, self.take_export_button, self.take_send_button):
+            button.configure(state="normal" if ready else "disabled")
+        self.take_send_menu.entryconfigure(0, state="normal" if tape_is_open() else "disabled")
+        if recorder.error:
+            self.app.status.set(recorder.error)
+            recorder.error = None
+        try:
+            message, error = self.take_results.get_nowait()
+        except queue.Empty:
+            return
+        self.take_busy = False
+        self.app.status.set(f"Take failed: {error}" if error else message)
+
+    def play_take(self):
+        if self.take_busy or self.player.recorder.recording:
+            return
+        try:
+            self.player.play_take()
+            self.table.focus_set()
+        except (OSError, RuntimeError) as error:
+            self.app.status.set(f"Could not play take: {error}")
+
+    def take_job(self, operation, message):
+        if self.take_busy or self.player.recorder.recording or self.player.recorder.path is None:
+            return
+        self.take_busy = True
+        self.poll_take()
+        self.app.status.set("Working on live take…")
+        def work():
+            try:
+                operation()
+                self.take_results.put((message + ".", None))
+            except Exception as error:
+                self.take_results.put((message, str(error)))
+        threading.Thread(target=work, daemon=True).start()
+
+    def export_take(self):
+        source = self.player.recorder.path
+        if source is None or self.take_busy or self.player.recorder.recording:
+            self.app.status.set("Record and stop a take first.")
+            return
+        os.makedirs(EXPORTS, exist_ok=True)
+        path = filedialog.asksaveasfilename(parent=self.app.root, title="Export live take", initialdir=EXPORTS,
+            initialfile="figsynth_take_" + time.strftime("%H%M%S"), defaultextension=".wav",
+            filetypes=(("WAV audio", "*.wav"), ("MP3 audio", "*.mp3")))
+        if path:
+            self.take_job(lambda: export_take_file(source, path), "Exported live take")
+
+    def send_take(self, target=None):
+        source = self.player.recorder.path
+        if source is None or self.take_busy or self.player.recorder.recording:
+            self.app.status.set("Record and stop a take first.")
+            return
+        if target is None:
+            try:
+                self.take_send_menu.tk_popup(self.winfo_pointerx(), self.winfo_pointery())
+            finally:
+                self.take_send_menu.grab_release()
+            return
+        if target == "tape" and not tape_is_open():
+            self.app.status.set("Open TempTape to send the live take.")
+            return
+        self.take_job(lambda: send_take_file(source, target), "Sent live take")
 
     def trigger(self, key):
         item = self.bank.assignments.get(key)
@@ -214,7 +336,7 @@ class KeyboardPanel(tk.Frame):
         self.pressed.clear()
 
     def stop(self):
-        self.player.mixer.stop()
+        self.player.stop()
         self.reset_keys()
 
     def play_selected(self):
@@ -241,3 +363,4 @@ class KeyboardPanel(tk.Frame):
             self.after_cancel(self.poll_id)
             self.reset_keys()
             self.player.close()
+            self.player.recorder.close()

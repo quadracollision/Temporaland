@@ -2,6 +2,9 @@
 
 ## Unreleased — 2026-12-29
 
+- Make FigSynth library chords editable on the piano, with explicit root selection and separate arpeggio ordering.
+- Record cached Keyboard performances internally and replay, export or send the finished take without re-rendering.
+
 - Add Hydrogen song exports to empty TempSamp pads and TemporAcid sample channels alongside TempTape.
 
 - Add FigSynth2's cached Keyboard performance tab: assign rendered notes or chords to letter/number keys and play overlapping sounds without rendering on each press.

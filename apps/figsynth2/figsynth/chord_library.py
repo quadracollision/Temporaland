@@ -15,6 +15,14 @@ def open_chord_library(parent, choice, root_note, on_choose):
 
     panel = ttk.Frame(dialog, padding=12)
     panel.pack(fill="both", expand=True)
+    root_names = [note_name(note) for note in range(128)]
+    root_value = tk.StringVar(master=dialog, value=note_name(max(0, min(127, root_note))))
+    root_row = ttk.Frame(panel)
+    root_row.pack(fill="x", pady=(0, 8))
+    ttk.Label(root_row, text="Root note").pack(side="left", padx=(0, 8))
+    root_picker = ttk.Combobox(root_row, textvariable=root_value, values=root_names,
+                               state="readonly", width=8)
+    root_picker.pack(side="left")
     ttk.Label(panel, text="Search by name or symbol").pack(anchor="w")
     query = tk.StringVar(master=dialog)
     search = ttk.Entry(panel, textvariable=query)
@@ -44,7 +52,7 @@ def open_chord_library(parent, choice, root_note, on_choose):
         if selection and selection[0] in choices:
             selected = choices[selection[0]]
             dialog.destroy()
-            on_choose(selected)
+            on_choose(selected, root_names.index(root_value.get()))
         return "break"
 
     use = ttk.Button(actions, text="Use chord", command=choose)
@@ -58,6 +66,8 @@ def open_chord_library(parent, choice, root_note, on_choose):
         choices[item] = value
 
     def populate(*_):
+        root_note = root_names.index(root_value.get())
+        tree.heading("notes", text=f"Notes at {note_name(root_note)}")
         selection = tree.selection()
         active = choices.get(selection[0], choice) if selection else choice
         tree.delete(*tree.get_children())
@@ -73,7 +83,8 @@ def open_chord_library(parent, choice, root_note, on_choose):
             if matches:
                 group = tree.insert("", "end", text=category, open=True)
                 for name, symbol, intervals in matches:
-                    notes = notes_label(root_note + interval for interval in intervals)
+                    notes = notes_label(root_note + interval for interval in intervals
+                                        if 0 <= root_note + interval <= 127)
                     add_chord(group, name, symbol, notes, f"Chord — {name}")
         selected = next((item for item, value in choices.items() if value == active),
                         next(iter(choices), ""))
@@ -88,6 +99,7 @@ def open_chord_library(parent, choice, root_note, on_choose):
             return choose()
 
     query.trace_add("write", populate)
+    root_picker.bind("<<ComboboxSelected>>", populate)
     tree.bind("<<TreeviewSelect>>", selection_changed)
     tree.bind("<Double-1>", double_click)
     dialog.bind("<Return>", choose)

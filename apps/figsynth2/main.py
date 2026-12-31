@@ -149,6 +149,7 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin, RecordingMixin)
         self.arp_capture = False
         self.arp_order_text = tk.StringVar(value="Order: —")
         self.custom_notes = set()
+        self.edit_chord = tk.BooleanVar(value=False)
         self.shape_root = None
         self.shape_notes = set()
         self.octave = tk.IntVar(value=4)
@@ -297,6 +298,9 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin, RecordingMixin)
         self.clear_custom_button = tk.Button(chordbar, text="Clear custom notes",
                                              command=self.clear_custom_notes)
         self.clear_custom_button.pack(side="left", padx=(14, 4))
+        self.edit_chord_button = tk.Checkbutton(chordbar, text="Edit notes", bg="#d7d7d7",
+                                               variable=self.edit_chord, command=self.edit_chord_changed)
+        self.edit_chord_button.pack(side="left", padx=4)
         self.chord_help = tk.Label(chordbar, text="",
                                    bg="#d7d7d7", fg="#555")
         self.chord_help.pack(side="left", padx=6)
@@ -709,6 +713,8 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin, RecordingMixin)
 
     def mode_changed(self):
         mode = self.play_mode.get()
+        if hasattr(self, "edit_chord_button"):
+            self.edit_chord_button.configure(state="disabled" if mode == "Note" else "normal")
         if mode == "Note":
             text = ""
             self.clear_custom_button.configure(state="disabled")
@@ -725,7 +731,51 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin, RecordingMixin)
         root_note = self.shape_root if self.play_mode.get() == "Chord shape" else self.current_note
         open_chord_library(self.root, self.keyboard_choice.get(),
                            self.current_note if root_note is None else root_note,
-                           self.select_keyboard_choice)
+                           self.use_library_chord)
+
+    def use_library_chord(self, choice, root_note):
+        if choice == "Custom chord":
+            self.select_keyboard_choice(choice)
+            self.edit_chord.set(True)
+            self.edit_chord_changed()
+            return
+        shape = choice.removeprefix("Chord — ")
+        if shape not in CHORDS:
+            return
+        self.current_note = root_note
+        self.custom_notes = {root_note + interval for interval in CHORDS[shape]
+                             if 0 <= root_note + interval <= 127}
+        self.shape_root = None
+        self.shape_notes.clear()
+        self.keyboard_choice.set("Custom chord")
+        self.play_mode.set("Custom chord")
+        self.edit_chord.set(True)
+        self.arp_order.clear()
+        self.arp_capture = False
+        self.current_notes = sorted(self.custom_notes)
+        self._live_wet_cache.clear()
+        self.mode_changed()
+        self.update_arp_controls()
+        self.schedule_waveform()
+        self.status.set(f"{shape} loaded at {note_name(root_note)}. Click keys to add or remove notes.")
+
+    def chord_is_editing(self):
+        value = getattr(self, "edit_chord", None)
+        return bool(value is not None and value.get())
+
+    def edit_chord_changed(self):
+        if self.chord_is_editing():
+            if self.play_mode.get() == "Chord shape":
+                self.custom_notes = set(self.shape_notes)
+                self.keyboard_choice.set("Custom chord")
+                self.play_mode.set("Custom chord")
+                self.shape_root = None
+                self.shape_notes.clear()
+            self.arp_capture = False
+            self.current_notes = sorted(self.custom_notes)
+            self.status.set("Click keys to add or remove chord notes. Set note order to arrange an arpeggio.")
+        self.mode_changed()
+        self.update_arp_controls()
 
     def select_keyboard_choice(self, choice):
         if choice != self.keyboard_choice.get():
@@ -765,6 +815,8 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin, RecordingMixin)
         self.redraw_keyboard()
 
     def keyboard_choice_changed(self):
+        if hasattr(self, "edit_chord"):
+            self.edit_chord.set(False)
         choice = self.keyboard_choice.get()
         self.arp_order.clear()
         self.arp_capture = False
@@ -834,7 +886,7 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin, RecordingMixin)
             self.arp_capture = False
             self.status.set("Arpeggiator off.")
         elif self.play_mode.get() == "Custom chord":
-            self.arp_capture = not self.arp_order
+            self.arp_capture = not self.arp_order and not self.chord_is_editing()
             self.status.set("Click keys in arpeggio order, or use Set note order to start again.")
         else:
             self.status.set("Choose a chord or assign key samples, then set the note order.")
@@ -861,7 +913,8 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin, RecordingMixin)
 
     def clear_arp_order(self):
         self.arp_order.clear()
-        self.arp_capture = bool(self.arpeggiator.get() and self.play_mode.get() == "Custom chord")
+        self.arp_capture = bool(self.arpeggiator.get() and self.play_mode.get() == "Custom chord"
+                                and not self.chord_is_editing())
         self.update_arp_controls()
         self.redraw_keyboard()
         self.status.set("Click keys in arpeggio order." if self.arp_capture else "Arpeggio order cleared.")
@@ -883,6 +936,8 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin, RecordingMixin)
             self.status.set("Choose a chord or assign key samples before setting an arpeggio order.")
             return
         self.arp_order.clear()
+        if hasattr(self, "edit_chord"):
+            self.edit_chord.set(False)
         self.arp_capture = True
         self.update_arp_controls()
         self.redraw_keyboard()
@@ -921,7 +976,7 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin, RecordingMixin)
     def clear_custom_notes(self):
         self.custom_notes.clear()
         self.clear_arp_order()
-        self.current_notes = [self.current_note]
+        self.current_notes = []
         self.redraw_keyboard()
         self.status.set("Custom chord cleared. Click any notes you want.")
 
@@ -935,9 +990,10 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin, RecordingMixin)
             return
         mode = self.play_mode.get()
         self.current_note = midi
-        if mode == "Custom chord" and self.arpeggiator.get() and not self.arp_order:
+        editing = self.chord_is_editing()
+        if mode == "Custom chord" and self.arpeggiator.get() and not self.arp_order and not editing:
             self.arp_capture = True
-        if self.arp_capture:
+        if self.arp_capture and not editing:
             if mode != "Custom chord" and midi not in self.chord_notes():
                 self.status.set("Choose an assigned sample key or a note in the selected chord.")
                 return
@@ -974,11 +1030,14 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin, RecordingMixin)
         else:
             if midi in self.custom_notes:
                 self.custom_notes.remove(midi)
+                self.arp_order = [note for note in self.arp_order if note != midi]
             else:
                 self.custom_notes.add(midi)
+            self.current_notes = sorted(self.custom_notes)
+            self._live_wet_cache.clear()
+            self.update_arp_controls()
             self.redraw_keyboard()
             if not self.custom_notes:
-                self.current_notes = [midi]
                 self.status.set("Custom chord is empty. Click notes to add them.")
                 return
             notes = sorted(self.custom_notes)
@@ -990,7 +1049,9 @@ class App(PatchLogicMixin, PianoRollLogicMixin, AudioLogicMixin, RecordingMixin)
         self.range_shift = max(-octave * 12, min(103 - octave * 12, self.range_shift))
         self.current_note = (octave + 1) * 12 + self.current_note % 12
         self.current_notes = [self.current_note]
-        if self.shape_root is not None:
+        if self.play_mode.get() == "Custom chord":
+            self.current_notes = sorted(self.custom_notes)
+        elif self.shape_root is not None:
             self.shape_root = (octave + 1) * 12 + self.shape_root % 12
             self.shape_notes = {self.shape_root + interval for interval in CHORDS[self.chord_type.get()]}
             self.current_notes = sorted(self.shape_notes)

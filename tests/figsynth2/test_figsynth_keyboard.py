@@ -21,6 +21,8 @@ class CustomArpeggioTests(TestCase):
         app.current_note, app.current_notes = 60, [60]
         app.key_samples, app._live_wet_cache = {}, {}
         app.shape_root, app.shape_notes = None, set()
+        app.edit_chord = tk.BooleanVar(master=root, value=False)
+        app.schedule_waveform = mock.Mock()
         app.update_arp_controls = app.redraw_keyboard = app.mode_changed = lambda: None
         app.play = mock.Mock()
         self.app = app
@@ -67,3 +69,37 @@ class CustomArpeggioTests(TestCase):
         self.assertEqual(self.app.arp_order, [])
         self.app.trigger_key(64)
         self.assertEqual(self.app.arp_order, [64])
+
+    def test_library_chord_is_seeded_and_editable_even_with_arp_enabled(self):
+        app = self.app
+        app.use_library_chord('Chord — Minor', 60)
+        self.assertEqual(app.custom_notes, {60, 63, 67})
+        self.assertEqual(app.current_notes, [60, 63, 67])
+        self.assertEqual(app.play_mode.get(), 'Custom chord')
+        self.assertTrue(app.edit_chord.get())
+        self.assertFalse(app.arp_capture)
+        app.arp_order = [63, 60, 63, 67]
+        app.trigger_key(63)
+        self.assertEqual(app.custom_notes, {60, 67})
+        self.assertEqual(app.arp_order, [60, 67])
+        app.trigger_key(65)
+        self.assertEqual(app.current_notes, [60, 65, 67])
+        app.play.assert_called_with([60, 65, 67])
+        app.begin_arp_order()
+        self.assertFalse(app.edit_chord.get())
+        for note in (67, 60, 65, 67):
+            app.trigger_key(note)
+        self.assertEqual(app.arp_order, [67, 60, 65, 67])
+
+    def test_library_root_and_reselection_and_empty_chord_are_preserved(self):
+        app = self.app
+        app.use_library_chord('Chord — Minor', 48)
+        self.assertEqual(app.current_notes, [48, 51, 55])
+        app.trigger_key(51)
+        app.use_library_chord('Chord — Minor', 48)
+        self.assertEqual(app.custom_notes, {48, 51, 55})
+        app.clear_custom_notes()
+        self.assertEqual(app.current_notes, [])
+        self.assertFalse(app.arp_capture)
+        app.trigger_key(55)
+        self.assertEqual(app.current_notes, [55])

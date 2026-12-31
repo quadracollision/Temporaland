@@ -129,6 +129,7 @@ class PatchLogicMixin:
                 "key_samples": serialize_key_samples(self.key_samples),
                 "keyboard_choice": self.keyboard_choice.get(),
                 "custom_notes": sorted(self.custom_notes),
+                "edit_chord": bool(getattr(self, "edit_chord", None) is not None and self.edit_chord.get()),
                 "shape_root": self.shape_root,
                 "octave": int(self.octave.get()),
                 "range_shift": int(self.range_shift),
@@ -252,6 +253,8 @@ class PatchLogicMixin:
             int(note) for note in settings.get("custom_notes", [])
             if isinstance(note, (int, float)) and 0 <= int(note) <= 127
         }
+        if hasattr(self, "edit_chord"):
+            self.edit_chord.set(bool(settings.get("edit_chord", False)))
         saved_root = settings.get("shape_root")
         self.shape_root = (int(saved_root)
                            if isinstance(saved_root, (int, float)) and 0 <= int(saved_root) <= 127
