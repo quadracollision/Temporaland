@@ -10,6 +10,8 @@ cleanup() {
 trap cleanup EXIT
 mkdir -p "$qa/runtime" "$qa/pulse"
 chmod 700 "$qa/runtime" "$qa/pulse"
+export TEMPORALAND_COMPUTER_HOME="${TEMPORALAND_COMPUTER_HOME:-$HOME}"
+export PYTHONPATH="$(/usr/bin/python3 -m site --user-site)${PYTHONPATH:+:$PYTHONPATH}"
 export HOME="$qa" XDG_RUNTIME_DIR="$qa/runtime" PULSE_RUNTIME_PATH="$qa/pulse" PULSE_STATE_PATH="$qa/state"
 export PULSE_SERVER="unix:$qa/pulse/native"
 pulseaudio --daemonize=no --use-pid-file=no --exit-idle-time=-1 --disable-shm=yes -n \

@@ -24,7 +24,7 @@
 +bool temporatapeOpen()
 +{
 +#ifdef Q_OS_LINUX
-+	if ( !QFileInfo( "/usr/local/bin/temporatape-send" ).isExecutable() ) {
++	if ( !QFileInfo( qEnvironmentVariable( "TEMPORATAPE_SEND", "/usr/local/bin/temporatape-send" ) ).isExecutable() ) {
 +		return false;
 +	}
 +	const auto root = qEnvironmentVariableIsSet( "TEMPORATAPE_HOME" )

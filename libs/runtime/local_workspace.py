@@ -31,16 +31,24 @@ APPS = {
     'temptape': ('TempTape', 'temporaman-tape.png', None),
     'fm338': ('FM338', 'temporaman-fm338.png', None),
     'hydrogen': ('Hydrogen', 'temporaman-hydrogen.svg', 'hydrogen'),
-    'pd': ('Pure Data', 'applications-multimedia', 'pd'),
+    'pd': ('Pure Data', 'puredata', 'pd'),
     'downloader': ('YouTube downloader', 'temporaman-downloader.svg', None),
     'vintage-obscura': ('Vintage Obscura', 'audio-x-generic', None),
     'speech': ('Speech', 'temporaman-speech.svg', 'xterm'),
     'files': ('Files', 'folder', 'pcmanfm'),
     'notepad': ('Notepad', 'accessories-text-editor', 'mousepad'),
-    'archive': ('Archives', 'package-x-generic', 'xarchiver'),
-    'applications': ('Applications', 'temporaman-applications.svg', None),
+    'archive': ('Archives', 'xarchiver', 'xarchiver'),
+    'upload': ('Import files', 'temporaman-upload.svg', 'pcmanfm'),
+    'download': ('Export files', 'temporaman-download-files.svg', 'pcmanfm'),
+    'applications': ('Applications', 'temporaman-applications.svg', 'pcmanfm'),
+    'sunvox': ('SunVox', 'temporaman-sunvox.png', 'sunvox'),
+    'shuriken': ('Shuriken', 'temporaman-shuriken.png', 'shuriken'),
+    'openrb-kit': ('OpenRB FigLib Kit', 'temporaman-openrb.svg', None),
+    'openrb': ('OpenRB-338', 'temporaman-openrb.svg', 'OpenRB-338'),
+    'drumgpt': ('DrumGPT', 'audio-x-generic', None),
+    'synthgpt': ('SynthGPT', 'audio-x-generic', None),
 }
-REQUIRED = ('Xephyr', 'openbox', 'tint2', 'xauth', 'xdpyinfo', 'dbus-daemon')
+REQUIRED = ('Xephyr', 'openbox', 'tint2', 'pcmanfm', 'xauth', 'xdpyinfo', 'dbus-daemon')
 
 
 def process_stamp(pid):
@@ -95,9 +103,12 @@ class Workspace:
             raise RuntimeError('The workspace runtime directory is not owned by this user')
         self.runtime.chmod(0o700)
         for folder in (self.data, self.home, self.bin, self.config, self.logs, self.runtime,
-                       self.runtime/'ipc', self.runtime/'processes', self.data/'imports', self.data/'exports', self.data/'projects',
-                       self.home/'.config', self.home/'.local/share'):
+                       self.runtime/'ipc', self.runtime/'tmp', self.runtime/'processes', self.data/'imports', self.data/'exports', self.data/'projects',
+                       self.home/'.config', self.home/'.hydrogen', self.home/'.local/share'):
             folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        alsa = self.home/'.asoundrc'
+        if not alsa.exists():
+            alsa.write_text('pcm.!default { type pulse }\nctl.!default { type pulse }\n')
         for plugins in (self.home/'.audacity-files/plug-ins', self.home/'.local/share/audacity/Plug-Ins'):
             plugins.mkdir(parents=True, exist_ok=True)
             for source in (self.root/'integrations/audacity/plugins').glob('*.ny'):
@@ -129,10 +140,10 @@ class Workspace:
         env.update({
             'TEMPORALAND_HOME': str(self.data), 'TEMPORALAND_LOCAL': '1',
             'TEMPORALAND_COMPUTER_HOME': os.environ.get('TEMPORALAND_COMPUTER_HOME', str(self.computer_home)),
-            'HOME': str(self.home), 'XDG_CONFIG_HOME': str(self.home/'.config'),
+            'HOME': str(self.home), 'TMPDIR': str(self.runtime/'tmp'), 'XDG_CONFIG_HOME': str(self.home/'.config'),
             'XDG_DATA_HOME': str(self.home/'.local/share'), 'XDG_CACHE_HOME': str(self.data/'cache'),
             'XDG_CURRENT_DESKTOP': 'Openbox', 'XDG_SESSION_TYPE': 'x11', 'GDK_BACKEND': 'x11',
-            'GTK_USE_PORTAL': '0', 'QT_QPA_PLATFORM': 'xcb',
+            'GTK_USE_PORTAL': '0', 'QT_X11_NO_MITSHM': '1', 'QT_QPA_PLATFORM': 'xcb',
             'TEMPORAMAN_MOBILE_HOME': str(self.data), 'TEMPORAMAN_MOBILE_RUNTIME': str(self.runtime/'ipc'),
             'TEMPORAMAN_MOBILE_LIB': str(self.root/'services/mobile'),
             'TEMPORAMAN_IMPORTS': str(self.data/'imports'), 'TEMPORAMAN_EXPORTS': str(self.data/'exports'),
@@ -157,6 +168,17 @@ class Workspace:
             'FIGLIB_SAMPLER_ROOT': str(self.root/'apps/figsynth2'),
             'FIGLIB_PD_RENDERER': str(self.root/'integrations/puredata/figlib-pd-render'),
             'FIGLIB_PD_EXTERNAL_DIR': str(self.root/'integrations/puredata'),
+            'GSETTINGS_SCHEMA_DIR': str(deps/'share/glib-2.0/schemas') if (deps/'share/glib-2.0/schemas/gschemas.compiled').is_file() else env.get('GSETTINGS_SCHEMA_DIR', '/usr/share/glib-2.0/schemas'),
+            'H2_SYS_PATH': str(deps/'share/hydrogen/data') if (deps/'share/hydrogen/data').is_dir() else '/usr/share/hydrogen/data',
+            'TEMPORAMAN_ESPEAK': str(deps/'bin/espeak-ng') if (deps/'bin/espeak-ng').is_file() else '/usr/bin/espeak-ng',
+            'ESPEAK_DATA_PATH': str(deps/'lib/x86_64-linux-gnu/espeak-ng-data') if (deps/'lib/x86_64-linux-gnu/espeak-ng-data').is_dir() else '/usr/lib/x86_64-linux-gnu/espeak-ng-data',
+            'TEMPORAMAN_PIPER': str(self.root/'build/local-deps/piper-1.8.0/bin/python') if (self.root/'build/local-deps/piper-1.8.0/bin/python').is_file() else '/opt/temporaman-piper-1.8.0/bin/python',
+            'TEMPORAMAN_SPEECH_MODEL': str(deps/'share/temporaman/speech/en_US-libritts_r-medium.onnx') if (deps/'share/temporaman/speech/en_US-libritts_r-medium.onnx').is_file() else '/usr/local/share/temporaman/speech/en_US-libritts_r-medium.onnx',
+            'ORB_MOD_DIR': str(self.data/'projects/OpenRB-338/Mods'),
+            'WGPU_BACKEND': 'gl',
+            'TEMPORAMAN_OPENRB_PROJECTS': str(self.data/'projects/OpenRB-338'),
+            'TEMPORAMAN_OPENRB_TEMPLATE': str(deps/'share/openrb-338/standard-template'),
+            'TEMPORAMAN_ORB': str(deps/'bin/orb'),
             'TEMPORAMAN_CHROME_PROFILE': str(self.home/'.config/temporaman-chrome'),
             'SDL_RENDER_DRIVER': env.get('SDL_RENDER_DRIVER', 'software'),
         })
@@ -164,6 +186,9 @@ class Workspace:
             env.pop(key, None)
         paths = [self.root/'libs/runtime', self.root/'libs/sample-transfer', self.root/'libs/figlib',
                  self.root/'libs/figlib/src', self.root/'services/mobile', self.root/'apps/temptape']
+        # Preserve the real user's installed Python dependencies when HOME is isolated.
+        user_site = Path(env['TEMPORALAND_COMPUTER_HOME'])/'.local/lib'/f'python{sys.version_info.major}.{sys.version_info.minor}'/'site-packages'
+        paths.append(user_site)
         env['PYTHONPATH'] = os.pathsep.join(map(str, paths))
         env['TEMPORAMAN_YTDLP'] = shutil.which('yt-dlp', path=env['PATH']) or '/usr/bin/yt-dlp'
         for browser in ('google-chrome-stable', 'google-chrome', 'chromium', 'chromium-browser'):
@@ -194,11 +219,16 @@ class Workspace:
             'fm338': [str(self.root/'apps/fm338/build/fm338/desktop/fm338'), '--project', str(self.data/'projects/FM338/project.bin'), '--keymap', str(self.data/'projects/FM338/keymap.bin')],
             'downloader': [python, str(self.root/'apps/downloader/main.py')],
             'vintage-obscura': [python, str(self.root/'apps/vintage-obscura/main.py')],
-            'applications': [python, str(self.root/'apps/desktop/applications.py')],
+            'upload': [python, str(self.root/'scripts/local-workspace.py'), '--data-dir', str(self.data), '_transfer', 'upload'],
+            'download': [python, str(self.root/'scripts/local-workspace.py'), '--data-dir', str(self.data), '_transfer', 'download'],
+            'openrb-kit': [python, str(self.root/'integrations/openrb338/openrb-figlib-kit.py')],
+            'applications': ['pcmanfm', '--profile=temporaland', '--new-win', str(self.config/'applications')],
+            'drumgpt': [env.get('TEMPORAMAN_CHROME', 'google-chrome'), '--user-data-dir='+str(self.home/'.config/temporaman-chrome'), '--app=https://fadr.com/drumgpt'],
+            'synthgpt': [env.get('TEMPORAMAN_CHROME', 'google-chrome'), '--user-data-dir='+str(self.home/'.config/temporaman-chrome'), '--app=https://fadr.com/siren'],
             'speech': ['xterm', '-T', 'Speech', '-e', python, str(self.root/'apps/speech/main.py')],
             'files': ['pcmanfm', '--profile=temporaland', '--new-win', str(self.home)],
-            'pd': ['pd', '-path', str(self.root/'integrations/puredata')],
-            'hydrogen': ['hydrogen', '-n', '--layout', 'tabbed'],
+            'pd': [str(self.root/'build/local-deps/usr/lib/puredata/bin/pd') if (self.root/'build/local-deps/usr/lib/puredata/bin/pd').is_file() else 'pd', '-path', str(self.root/'integrations/puredata')],
+            'hydrogen': ['hydrogen', '-d', 'alsa', '-n', '--layout', 'tabbed', '--data', env['H2_SYS_PATH'].rstrip('/')+'/'],
         }
         if name not in APPS:
             raise ValueError('Unknown application: '+name)
@@ -239,10 +269,17 @@ class Workspace:
             if not arguments and alive(prior):
                 self.focus(prior['pid'], env)
                 return prior['pid']
-            for folder in (self.data/'projects/FM338', self.data/'projects/TempSamp', self.data/'projects/TemporAcid'):
+            for folder in (self.data/'projects/FM338', self.data/'projects/TempSamp', self.data/'projects/TemporAcid', self.data/'projects/OpenRB-338/Mods'):
                 folder.mkdir(parents=True, exist_ok=True)
             with (self.logs/(name+'.log')).open('ab') as log:
                 child = subprocess.Popen(command, env=env, cwd=self.home, stdout=log, stderr=log, start_new_session=True)
+            try:
+                status = child.wait(timeout=.3)
+            except subprocess.TimeoutExpired:
+                status = None
+            if status not in (None, 0):
+                details = (self.logs/(name+'.log')).read_text(errors='replace')[-1200:]
+                raise RuntimeError(APPS[name][0]+' could not start.\n'+details)
             write_json(registry, {'pid': child.pid, 'stamp': process_stamp(child.pid)})
             write_json(self.runtime/'processes'/f'{child.pid}.json', {'pid': child.pid, 'stamp': process_stamp(child.pid)})
             return child.pid
@@ -259,19 +296,49 @@ class Workspace:
             subprocess.run([tool, 'windowactivate', result.stdout.splitlines()[0]], env=env, capture_output=True)
 
     def write_desktop(self, base):
-        launchers = self.config/'applications'
+        launchers = self.config/'launchers'
+        places = self.config/'applications'
+        places.mkdir(exist_ok=True)
         launchers.mkdir(exist_ok=True)
+        aliases = {'figsynth2':'figlib', 'tempsamp':'jojobeans', 'temporacid':'acid',
+                   'temptape':'tape', 'pd':'puredata', 'vintage-obscura':'vintage', 'download':'download-files'}
         for key, (label, icon, _) in APPS.items():
+            original = self.root/'deploy/desktop/launchers'/('temporaman-'+aliases.get(key,key)+'.desktop')
+            if original.is_file():
+                fields = dict(line.split('=',1) for line in original.read_text().splitlines() if '=' in line)
+                label = fields.get('Name',label)
+                original_icon = fields.get('Icon',icon)
+                icon = Path(original_icon).name if original_icon.startswith('/usr/local/share/icons/') else original_icon
             icon_file = self.root/'deploy/desktop/icons'/icon
             icon = str(icon_file) if icon_file.is_file() else icon
             command = base+['launch', key]
             # Desktop-entry Exec syntax uses double quotes, not shell quoting.
             quoted = ' '.join('"'+arg.replace('\\', '\\\\').replace('"', '\\"').replace('`', '\\`').replace('$', '\\$').replace('%', '%%')+'"' for arg in command)
             (launchers/(key+'.desktop')).write_text(f'[Desktop Entry]\nType=Application\nName={label}\nExec={quoted}\nIcon={icon}\nTerminal=false\n')
+            (launchers/(key+'.desktop')).chmod(0o755)
+            place = places/(key+'.desktop')
+            if key not in ('applications','upload','download','openrb-kit'):
+                if place.exists() and not place.is_symlink():
+                    place.unlink()
+                if not place.exists():
+                    place.symlink_to(launchers/(key+'.desktop'))
+            elif place.exists() or place.is_symlink():
+                place.unlink()
+        bookmarks = self.home/'.config/gtk-3.0/bookmarks'
+        bookmarks.parent.mkdir(parents=True, exist_ok=True)
+        current = bookmarks.read_text() if bookmarks.exists() else ''
+        if places.as_uri() not in current:
+            bookmarks.write_text(current.rstrip()+'\n'+places.as_uri()+' Applications\n')
+        # Use the same native icon-folder presentation as the hosted desktop.
+        profile = self.home/'.config/pcmanfm/temporaland'
+        profile.mkdir(parents=True, exist_ok=True)
+        settings = profile/'pcmanfm.conf'
+        if not settings.exists():
+            settings.write_text('[config]\nbm_open_method=0\n\n[ui]\nview_mode=icon\nshow_hidden=0\nsort=name;ascending;\n')
         panel = (self.root/'deploy/desktop/tint2rc').read_text().splitlines()
         panel = [line for line in panel if not line.startswith('launcher_item_app =')]
         position = panel.index('launcher_background_id = 0')
-        panel[position:position] = ['launcher_item_app = '+str(launchers/(key+'.desktop')) for key in ('audacity','applications','files','downloader','figsynth2','temptape')]
+        panel[position:position] = ['launcher_item_app = '+str(launchers/(key+'.desktop')) for key in ('audacity','applications','files','downloader','upload','download')]
         (self.config/'tint2rc').write_text('\n'.join(panel)+'\n')
         menu = ET.Element('openbox_menu', xmlns='http://openbox.org/3.4/menu')
         top = ET.SubElement(menu, 'menu', id='root-menu', label='Temporaland')
@@ -338,6 +405,13 @@ class Workspace:
             print(('MISSING ' if name in missing else 'OK      ')+name)
         for key, (label, _, _) in APPS.items():
             print(('READY   ' if self.available(key, env) else 'OPTIONAL/MISSING ')+label)
+        python = env.get('TEMPORALAND_PYTHON', '/usr/bin/python3')
+        dependencies = subprocess.run([python, '-c', 'import numpy, scipy, soundfile, tkinter, PIL, gi'], env=env, text=True, capture_output=True)
+        if dependencies.returncode:
+            missing.append('Python audio/UI modules')
+            print('MISSING Python audio/UI modules: '+dependencies.stderr.strip().splitlines()[-1])
+        else:
+            print('OK      Python audio/UI modules (private workspace HOME)')
         print('Workspace files: '+str(self.data))
         print('Hosting is optional: ./temporaland host --help')
         return 1 if missing else 0
@@ -440,6 +514,17 @@ class Workspace:
                         self.launch(app)
                     while server.poll() is None:
                         if any(child.poll() is not None for child in children[1:4]):
+                            try:
+                                server.wait(timeout=.5)
+                                break
+                            except subprocess.TimeoutExpired:
+                                pass
+                            try:
+                                requested = json.loads((self.runtime/'stopping.json').read_text())
+                            except (OSError, ValueError):
+                                requested = {}
+                            if requested.get('session') == session['TEMPORALAND_SESSION']:
+                                break
                             raise RuntimeError('A desktop component exited; see '+str(self.logs/'desktop.log'))
                         spool = self.home/'.local/share/temporatape/audacity-send'
                         if (watcher is None or watcher.poll() is not None) and any(spool.glob('*.request')):
@@ -449,14 +534,25 @@ class Workspace:
                 finally:
                     self.session_file.unlink(missing_ok=True)
                     # Only terminate this profile's recorded process groups.
+                    stopping = []
                     for path in (self.runtime/'processes').glob('*.json'):
                         try:
                             record = json.loads(path.read_text())
                             if alive(record):
                                 os.killpg(record['pid'], signal.SIGTERM)
+                                stopping.append(record)
                         except (OSError, ValueError, KeyError):
                             pass
                         path.unlink(missing_ok=True)
+                    until = time.monotonic()+1
+                    while any(alive(record) for record in stopping) and time.monotonic() < until:
+                        time.sleep(.05)
+                    for record in stopping:
+                        if alive(record):
+                            try:
+                                os.killpg(record['pid'], signal.SIGKILL)
+                            except ProcessLookupError:
+                                pass
                     for path in self.runtime.glob('*.json'):
                         path.unlink(missing_ok=True)
                     if watcher is not None and watcher.poll() is None:
@@ -483,6 +579,32 @@ def helper(workspace, name, args):
     os.execve('/usr/bin/python3', ['/usr/bin/python3', str(scripts[name]), *args], workspace.environment(state))
 
 
+def transfer(workspace, mode):
+    sys.path.insert(0, str(workspace.root/'libs/native-common'))
+    from file_picker import choose
+    computer = Path(os.environ.get('TEMPORALAND_COMPUTER_HOME', workspace.computer_home))
+    if mode == 'upload':
+        selected = choose('Upload File', computer, ('*',), multiple=True)
+        for item in selected:
+            source = Path(item)
+            destination = workspace.data/'imports'/source.name
+            if destination.resolve() == source.resolve():
+                continue
+            number = 2
+            while destination.exists():
+                destination = workspace.data/'imports'/f'{source.stem}_{number}{source.suffix}'
+                number += 1
+            shutil.copy2(source, destination)
+    else:
+        selected = choose('Save File to Computer', workspace.data/'exports', ('*',))
+        if selected:
+            source = Path(selected)
+            folder = computer/'Downloads' if (computer/'Downloads').is_dir() else computer
+            destination = choose('Save File to Computer', folder, ('*',), name=source.name)
+            if destination and Path(destination).resolve() != source.resolve():
+                shutil.copy2(source, destination)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description='Temporaland: a complete local music desktop in one window')
     parser.add_argument('--data-dir', type=Path, help='Keep workspace files in this folder')
@@ -501,6 +623,8 @@ def main(argv=None):
     connect.add_argument('url')
     host = sub.add_parser('host', help='Install the optional hosted web workspace on Ubuntu 24.04 (requires root)')
     host.add_argument('--url', required=True, help='Public HTTPS URL ending in /temporaman/')
+    files = sub.add_parser('_transfer', help=argparse.SUPPRESS)
+    files.add_argument('mode', choices=('upload','download'))
     internal = sub.add_parser('_helper', help=argparse.SUPPRESS)
     internal.add_argument('name')
     internal.add_argument('args', nargs=argparse.REMAINDER)
@@ -535,13 +659,15 @@ def main(argv=None):
         if args.action == 'launch':
             workspace.launch(args.app, args.paths)
         elif args.action == 'applications':
-            from local_desktop_ui import applications
-            applications(workspace)
+            workspace.launch('applications')
+        elif args.action == '_transfer':
+            transfer(workspace, args.mode)
         elif args.action == '_helper':
             helper(workspace, args.name, args.args)
         elif args.action == 'stop':
             state = workspace.session()
             if state:
+                write_json(workspace.runtime/'stopping.json', {'session': state['TEMPORALAND_SESSION']})
                 os.kill(state['pid'], signal.SIGTERM)
         elif args.action == 'host':
             if os.geteuid() != 0:
@@ -551,6 +677,12 @@ def main(argv=None):
         return 0
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
         print('Temporaland: '+str(error), file=sys.stderr)
+        if os.environ.get('TEMPORALAND_ERROR_DIALOG', '1') != '0' and os.environ.get('DISPLAY') and (args.action in (None, 'desktop') or (args.action in ('launch', '_transfer') and os.environ.get('TEMPORALAND_LOCAL') == '1')):
+            try:
+                from local_desktop_ui import launch_error
+                launch_error(error)
+            except (ImportError, RuntimeError):
+                pass
         return 1
     except KeyboardInterrupt:
         return 130

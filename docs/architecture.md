@@ -1,8 +1,8 @@
 # Source architecture
 
 The optional local desktop entry point is `temporaland`, with session/process
-management in `libs/runtime/local_workspace.py` and a native Applications
-window under `apps/desktop`. Xephyr, Openbox and tint2 run a separate desktop
+management in `libs/runtime/local_workspace.py`. Applications uses the same
+native PCManFM icon folder as the hosted desktop. Xephyr, Openbox and tint2 run a separate desktop
 inside one host window; applications share a private local profile and IPC
 helpers while using the computer's normal audio server. This mode does not
 start the hosted web/collaboration/VNC services. See [local desktop](local-desktop.md).

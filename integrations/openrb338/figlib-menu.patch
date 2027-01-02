@@ -507,7 +507,7 @@ index 61f8a73..b1976c3 100644
              Cmd::ModInfo => self.show_mod_info(),
 +            Cmd::FigLibKit => {
 +                if let Err(error) =
-+                    std::process::Command::new("/usr/local/libexec/audacity-studio-open-app")
++                    std::process::Command::new(std::env::var_os("TEMPORAMAN_OPEN_APP").unwrap_or_else(|| "/usr/local/libexec/audacity-studio-open-app".into()))
 +                        .arg("openrb-kit")
 +                        .spawn()
 +                {

@@ -8,10 +8,13 @@ use orb_cli::render::{DEFAULT_IDLE_BLOCKS, DEFAULT_QUALITY, Renderer};
 use orb_engine::song::Song;
 
 const MACHINES: [&str; 4] = ["303 A", "303 B", "808", "909"];
-const SEND: &str = "/usr/local/bin/temporatape-send";
+fn sender() -> PathBuf {
+    std::env::var_os("TEMPORATAPE_SEND").map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("/usr/local/bin/temporatape-send"))
+}
 
 pub(super) fn available() -> bool {
-    if !std::path::Path::new(SEND).is_file() {
+    if !sender().is_file() {
         return false;
     }
     let root = std::env::var_os("TEMPORATAPE_HOME").map(PathBuf::from).or_else(|| {
@@ -51,7 +54,7 @@ pub(super) fn stems(label: &str, mut song: Song, mods: ModOpts) -> Result<(), St
             .map_err(|orb_cli::Fail(_, error)| error)?;
         paths.push(path);
     }
-    let mut send = Command::new(SEND);
+    let mut send = Command::new(sender());
     send.arg("--name").arg(label).arg("--focus-if-open");
     if song.globals.tempo % 1000 == 0 && (40_000..=300_000).contains(&song.globals.tempo) {
         send.arg("--bpm").arg((song.globals.tempo / 1000).to_string())

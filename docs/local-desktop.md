@@ -18,8 +18,7 @@ Ubuntu 24.04 / Linux Mint 22 and compatible Debian-based desktops:
 ```
 
 The base setup includes Audacity, a file manager, notepad and archive tools.
-`--extras` adds optional Hydrogen, Pure Data, eSpeak and yt-dlp. Programs that are absent appear disabled
-in Applications. No system account, nginx, VNC or background service is created
+The dependency step also installs Hydrogen, Pure Data, eSpeak and yt-dlp. The build step installs the pinned SunVox, Shuriken, patched Hydrogen/OpenRB and Piper speech engines under `build/local-deps`; Applications uses the same native icon folder as the hosted desktop. No system account, nginx, VNC or background service is created
 by the local installer. Core synthesis/editing works offline after installation;
 the online downloaders still need internet when you use them.
 
@@ -53,8 +52,7 @@ and launcher helpers. They do not contact the hosted service.
 Audacity's supplied Nyquist tools are copied into the private workspace user
 plug-in folders. Enable them in Audacity's plug-in manager if needed. Its
 Send-to-Tape handoff is watched by the desktop process, without systemd.
-System-packaged third-party apps keep their own upstream functionality;
-server-specific patched Hydrogen/OpenRB builds are not silently downloaded.
+Third-party programs use the same pinned sources and patches as the hosted workspace. Their local builds and speech voices remain inside the checkout.
 
 ## Optional hosting
 
@@ -69,8 +67,7 @@ Enter its address in the launcher and click **Connect**, or run:
 Chrome or Chromium opens the existing site in an application-style window.
 The normal workspace login and shared audio/input controls remain available.
 Each address has its own persistent browser profile under the local data folder;
-passwords are not stored in the launcher configuration. Applications also offers
-**Connect to workspace…** from inside a local desktop.
+passwords are not stored in the launcher configuration. Use the startup chooser or the command above to connect.
 
 ### Host your own
 
@@ -85,7 +82,7 @@ See [workspace operation](workspace.md) for nginx and server setup. This is an
 explicit administrator installation into the existing `/srv/audacity-studio`
 layout; starting the local window never enables hosting or opens network ports.
 Local profiles remain separate from the server installation. Copy projects you
-want to move between them. The Applications window also has hosting instructions.
+want to move between them. The startup chooser has hosting instructions.
 
 ## Developer checks
 

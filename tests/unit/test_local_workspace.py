@@ -11,7 +11,7 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT/'libs/runtime'))
-from local_workspace import Workspace, alive, process_stamp, write_json
+from local_workspace import Workspace, alive, process_stamp, write_json, transfer
 
 
 class LocalWorkspaceTests(unittest.TestCase):
@@ -44,7 +44,46 @@ class LocalWorkspaceTests(unittest.TestCase):
             self.assertEqual(menu.getroot().tag, '{http://openbox.org/3.4/menu}openbox_menu')
             tint = (workspace.config/'tint2rc').read_text()
             self.assertNotIn('/usr/local/share/applications/', tint)
-            self.assertIn(str(workspace.config/'applications/figsynth2.desktop'), tint)
+            self.assertIn(str(workspace.config/'launchers/upload.desktop'), tint)
+            self.assertIn(str(workspace.config/'launchers/download.desktop'), tint)
+            self.assertNotIn(str(workspace.config/'launchers/figsynth2.desktop'), tint)
+            self.assertIn('pcmanfm', workspace.command('applications', env)[1][0])
+            self.assertIn(str(workspace.config/'applications'), workspace.command('applications', env)[1])
+
+    def test_user_python_dependencies_survive_the_private_home(self):
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = self.workspace(directory)
+            workspace.prepare()
+            computer = Path(directory)/'computer'
+            modules = computer/'.local/lib'/f'python{sys.version_info.major}.{sys.version_info.minor}'/'site-packages'
+            modules.mkdir(parents=True)
+            (modules/'temporaland_dependency_probe.py').write_text('value = 42')
+            with mock.patch.dict(os.environ, {'TEMPORALAND_COMPUTER_HOME': str(computer)}):
+                env = workspace.environment()
+            result = subprocess.run([sys.executable, '-c', 'import temporaland_dependency_probe as p; assert p.value == 42'], env=env, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_original_arrow_actions_transfer_files_without_overwriting(self):
+        with tempfile.TemporaryDirectory() as directory:
+            workspace = self.workspace(directory)
+            workspace.prepare()
+            computer = Path(directory)/'computer'
+            computer.mkdir()
+            source = computer/'sample.txt'
+            source.write_text('new import')
+            (workspace.data/'imports/sample.txt').write_text('existing import')
+            sys.path.insert(0, str(ROOT/'libs/native-common'))
+            import file_picker
+            with mock.patch.object(file_picker, 'choose', return_value=[str(source)]):
+                transfer(workspace, 'upload')
+            self.assertEqual((workspace.data/'imports/sample.txt').read_text(), 'existing import')
+            self.assertEqual((workspace.data/'imports/sample_2.txt').read_text(), 'new import')
+            exported = workspace.data/'exports/export.txt'
+            exported.write_text('exported audio placeholder')
+            destination = computer/'saved.txt'
+            with mock.patch.object(file_picker, 'choose', side_effect=[str(exported),str(destination)]):
+                transfer(workspace, 'download')
+            self.assertEqual(destination.read_text(), exported.read_text())
 
     def test_session_has_to_match_a_live_process_and_complete_fields(self):
         with tempfile.TemporaryDirectory() as directory:

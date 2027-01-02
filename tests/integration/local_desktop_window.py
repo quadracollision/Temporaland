@@ -58,14 +58,20 @@ log = (qa/'test.log').open('w')
 command = [str(ROOT/'temporaland'), '--data-dir', str(workspace.data), 'desktop']
 for app in ('figsynth2', 'tempsamp', 'temporacid', 'temptape'):
     command += ['--app', app]
-process = subprocess.Popen(command, stdout=log, stderr=log)
+process = subprocess.Popen(command, stdout=log, stderr=log, env={**os.environ, 'TEMPORALAND_ERROR_DIALOG': '0'})
 
 def wait(test, message, timeout=30):
     until = time.monotonic()+timeout
     while not test():
         desktop_log = workspace.logs/'desktop.log'
         assert process.poll() is None, (qa/'test.log').read_text()+'\n'+(desktop_log.read_text() if desktop_log.exists() else '')
-        assert time.monotonic() < until, message+'; logs: '+str(workspace.logs)
+        if time.monotonic() >= until:
+            if workspace.session():
+                diagnostic_env = workspace.environment(workspace.session())
+                subprocess.run(['xdotool','search','--onlyvisible','--name','.','getwindowname','%@'], env=diagnostic_env)
+                from PIL import ImageGrab
+                ImageGrab.grab(xdisplay=workspace.session()['DISPLAY']).save(qa/'failure.png')
+            raise AssertionError(message+'; logs: '+str(workspace.logs))
         time.sleep(.1)
 
 try:
@@ -106,6 +112,29 @@ try:
             assert sample_share.request(target)['sample']['frames'] > 0
         subprocess.run([str(workspace.bin/'temporatape-send'), str(source), '--queue-only'], env=env, check=True, timeout=30)
         wait(lambda: bool(sample_share.request('tape')['clips']), 'Tape did not receive local audio')
+        if os.environ.get('TEMPORALAND_TEST_FULL_CATALOG') == '1':
+            for app, title in [('applications', 'applications'), ('files', 'home'),
+                               ('notepad', 'Mousepad'), ('archive', 'Xarchiver'),
+                               ('hydrogen', 'Hydrogen'), ('pd', 'Pd'), ('sunvox', 'SunVox'),
+                               ('openrb', 'OpenRB'), ('speech', 'Speech'), ('shuriken', 'Shuriken')]:
+                if app == 'shuriken' and not any(os.access(device, os.R_OK | os.W_OK) for device in Path('/dev/snd').glob('pcm*')):
+                    print('SKIP: Shuriken hardware audio initialization (this test UID has no ALSA PCM device)')
+                    continue
+                if app == 'hydrogen':
+                    prior_command = workspace.command
+                    def verbose_command(name, environment):
+                        key, command = prior_command(name, environment)
+                        return key, command+(['--verbose','Info'] if key == 'hydrogen' else [])
+                    workspace.command = verbose_command
+                workspace.launch(app)
+                def mapped(pattern=title):
+                    result = subprocess.run(['xdotool','search','--onlyvisible','--name',pattern], env=env, text=True, capture_output=True)
+                    if result.stdout.strip():
+                        return True
+                    result = subprocess.run(['xdotool','search','--onlyvisible','--class',pattern], env=env, text=True, capture_output=True)
+                    return bool(result.stdout.strip())
+                wait(mapped, app+' did not show a window', timeout=25)
+                print('PASS: '+app+' native window')
         from PIL import ImageGrab
         ImageGrab.grab(xdisplay=state['DISPLAY']).save(qa/'desktop.png')
         again = subprocess.run([str(ROOT/'temporaland'), '--data-dir', str(workspace.data)],

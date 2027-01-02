@@ -23,7 +23,7 @@ import wave
 from pathlib import Path
 
 IMPORTS = Path(os.environ.get("TEMPORAMAN_IMPORTS", "/srv/audacity-studio/imports"))
-ESPEAK = Path("/usr/bin/espeak-ng")
+ESPEAK = Path(os.environ.get("TEMPORAMAN_ESPEAK", "/usr/bin/espeak-ng"))
 PIPER = Path(os.environ.get("TEMPORAMAN_PIPER", "/opt/temporaman-piper-1.8.0/bin/python"))
 MODEL = Path(os.environ.get("TEMPORAMAN_SPEECH_MODEL", "/usr/local/share/temporaman/speech/en_US-libritts_r-medium.onnx"))
 PAPLAY = Path("/usr/bin/paplay")

@@ -14,7 +14,7 @@ native window, or an optional shared desktop accessed through a browser.
 Choose **Open local desktop** to open the Linux desktop, taskbar and apps inside a resizable window, using
 your computer's audio devices and a private local workspace folder. No remote
 server or website login is required. See [local desktop setup](docs/local-desktop.md).
-Hosting remains optional; the server instructions below still apply.
+The setup includes the third-party applications and restores the same native Applications folder and taskbar as the hosted desktop. Hosting remains optional; the server instructions below still apply.
 
 The same launcher offers **Connect** for an existing workspace (Chrome/Chromium
 application window) and self-hosting instructions. You can also use

@@ -2,6 +2,7 @@
 
 ## Unreleased — 2026-12-29
 
+- Preserve the native Applications folder/taskbar in local mode, include the full application set, and retain user Python dependencies under the private workspace home.
 - Add a Linux local desktop window with private workspace files, host audio, native apps and cross-app helpers; keep web hosting optional.
 
 - Add right-click backing playback controls to FigSynth Play buttons for TempTape, TemporAcid and TempSamp.
