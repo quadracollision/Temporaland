@@ -35,7 +35,7 @@ def _editable_parameters(graph, setup, node, effect, x, y):
 
 def build_companion_graph(document, patch_asset):
     graph = PdGraph(1100, 780)
-    graph.declare("-path", "/usr/local/lib/temporaman/pd", "-lib", "figlib_pd")
+    graph.declare("-path", os.environ.get("FIGLIB_PD_EXTERNAL_DIR", "/usr/local/lib/temporaman/pd"), "-lib", "figlib_pd")
     graph.text(19, 55, "FigLib patch. Click Play or send a MIDI note. Each effect box processes the shared stereo arrays in order.")
     graph.text(19, 78, "Parameter messages are editable. Click a changed message to update its processor before playing the next note.")
     setup = graph.obj(751, 120, "loadbang")

@@ -442,6 +442,9 @@ bool app_native_picker(App *a, bool primary)
     if (a->picker_pid > 0 || !task || task == DEFAULT_EXPORT_NAME)
         return false;
     char program[UI_PATH] = "/usr/local/libexec/temporaman-acid-picker";
+    const char *picker_override = SDL_getenv("TEMPORAMAN_FILE_PICKER");
+    if (picker_override && *picker_override)
+        SDL_strlcpy(program, picker_override, sizeof program);
     if (access(program, R_OK)) {
         char *base = SDL_GetBasePath();
         if (base) {
@@ -829,6 +832,9 @@ static void import_kit(App *a, const char *path)
     SDL_free(base);
     if (written < 0 || written >= (int)sizeof helper || access(helper, R_OK))
         snprintf(helper, sizeof helper, "/usr/local/libexec/temporaman-hydrogen-kit.py");
+    const char *kit_override = SDL_getenv("TEMPORAMAN_HYDROGEN_KIT");
+    if (kit_override && *kit_override)
+        SDL_strlcpy(helper, kit_override, sizeof helper);
     snprintf(part, sizeof part, "%d", a->kit_part);
     pid_t child;
     char *const argv[] = {"python3", helper, (char *)path, directory, part, NULL};

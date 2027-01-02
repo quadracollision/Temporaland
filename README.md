@@ -1,7 +1,25 @@
 # Temporaland
 
-A shared Linux music workspace, accessed through a browser. The applications
-run on the server; visitors share the desktop, audio, files and chat.
+A Linux music workspace with two modes: a complete local desktop inside one
+native window, or an optional shared desktop accessed through a browser.
+
+## Run the local desktop
+
+```bash
+./deploy/install-local.sh --dependencies
+./deploy/install-local.sh
+./temporaland
+```
+
+Choose **Open local desktop** to open the Linux desktop, taskbar and apps inside a resizable window, using
+your computer's audio devices and a private local workspace folder. No remote
+server or website login is required. See [local desktop setup](docs/local-desktop.md).
+Hosting remains optional; the server instructions below still apply.
+
+The same launcher offers **Connect** for an existing workspace (Chrome/Chromium
+application window) and self-hosting instructions. You can also use
+`./temporaland connect https://your-workspace/temporaman/` or install your own
+host with `sudo ./temporaland host --url https://your-site/temporaman/`.
 
 ## Where the code lives
 
@@ -36,7 +54,7 @@ Start with an app's `README.md` or `main.py`. C app entry points are
 `apps/temptape/tape_editor.py`. Shared code has one implementation under `libs/`;
 applications consume it instead of keeping private copies.
 
-## Build and run locally
+## Build individual programs
 
 Ubuntu native build dependencies include `build-essential`, `pkg-config`,
 `libsdl2-dev`, `python3-dev`, `cython3`, NumPy and SciPy. Python UIs additionally

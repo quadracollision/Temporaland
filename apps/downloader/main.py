@@ -29,11 +29,11 @@ from tkinter import messagebox, ttk
 from urllib.parse import urlparse
 
 APP_TITLE = "Temporaman Shrine Downloader"
-IMPORTS = Path("/srv/audacity-studio/imports")
-YTDLP = Path("/usr/local/bin/yt-dlp")
-TAPE_SEND = Path("/usr/local/bin/temporatape-send")
-CHROME = Path("/usr/bin/google-chrome-stable")
-CHROME_PROFILE = Path("/srv/audacity-studio/.config/temporaman-chrome")
+IMPORTS = Path(os.environ.get("TEMPORAMAN_IMPORTS", "/srv/audacity-studio/imports"))
+YTDLP = Path(os.environ.get("TEMPORAMAN_YTDLP", "/usr/local/bin/yt-dlp"))
+TAPE_SEND = Path(os.environ.get("TEMPORATAPE_SEND", "/usr/local/bin/temporatape-send"))
+CHROME = Path(os.environ.get("TEMPORAMAN_CHROME", "/usr/bin/google-chrome-stable"))
+CHROME_PROFILE = Path(os.environ.get("TEMPORAMAN_CHROME_PROFILE", "/srv/audacity-studio/.config/temporaman-chrome"))
 ALLOWED_HOSTS = {
     "youtube.com",
     "www.youtube.com",

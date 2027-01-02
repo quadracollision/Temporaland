@@ -27,7 +27,7 @@ def deliver(request):
             subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-i', str(source),
                             '-ac', '2', '-c:a', 'pcm_s24le', str(normalized)],
                            check=True, capture_output=True)
-            subprocess.run(['/usr/local/bin/temporatape-send', str(normalized),
+            subprocess.run([os.environ.get('TEMPORATAPE_SEND', '/usr/local/bin/temporatape-send'), str(normalized),
                             '--name', name, '--focus-if-open'], check=True)
         source.unlink()
         claimed.unlink()

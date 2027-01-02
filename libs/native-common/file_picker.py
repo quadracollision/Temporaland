@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 
 
-STUDIO = Path("/srv/audacity-studio")
+STUDIO = Path(os.environ.get("TEMPORAMAN_MOBILE_HOME", "/srv/audacity-studio"))
 FOLDERS = {
     name: Path(os.environ.get(f"ACID_{setting}_DIR") or STUDIO / name)
     for name, setting in (("imports", "IMPORT"), ("exports", "EXPORT"), ("projects", "PROJECT"))

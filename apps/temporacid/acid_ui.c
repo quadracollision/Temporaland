@@ -2229,7 +2229,8 @@ static bool marker_press_moved(const AcidApp *a, int x, int y)
 static SDL_Surface *load_art(const char *name)
 {
     char path[4096];
-    snprintf(path, sizeof path, "/usr/local/share/icons/%s", name);
+    const char *icons = SDL_getenv("TEMPORAMAN_ICON_DIR");
+    snprintf(path, sizeof path, "%s/%s", icons && *icons ? icons : "/usr/local/share/icons", name);
     SDL_Surface *image = SDL_LoadBMP(path);
     if (!image) {
         char *base = SDL_GetBasePath();

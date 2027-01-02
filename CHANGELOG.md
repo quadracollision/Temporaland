@@ -2,6 +2,8 @@
 
 ## Unreleased — 2026-12-29
 
+- Add a Linux local desktop window with private workspace files, host audio, native apps and cross-app helpers; keep web hosting optional.
+
 - Add right-click backing playback controls to FigSynth Play buttons for TempTape, TemporAcid and TempSamp.
 
 - Make FigSynth library chords editable on the piano, with explicit root selection and separate arpeggio ordering.

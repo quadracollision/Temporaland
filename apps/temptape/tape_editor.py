@@ -39,7 +39,7 @@ from tape_waveform import Waveforms
 from tape_multiselect import MultiSelection
 
 ROW, RULER, HEADER, LANE_HEIGHT = 65, 29, 135, 53
-ICON_PATH = Path("/usr/local/share/icons/temporaman-tape.png")
+ICON_PATH = Path(os.environ.get("TEMPORAMAN_ICON_DIR", "/usr/local/share/icons"))/'temporaman-tape.png'
 GRID_DIVISIONS = (1, 2, 4, 8, 16, 32, 64, 128, 256)
 
 

@@ -379,6 +379,9 @@ static void choose_file(AcidApp *a, AcidFileTask task)
     if (!media_ready(a))
         return;
     char program[4096] = "/usr/local/libexec/temporaman-acid-picker";
+    const char *picker_override = SDL_getenv("TEMPORAMAN_FILE_PICKER");
+    if (picker_override && *picker_override)
+        SDL_strlcpy(program, picker_override, sizeof program);
     if (access(program, R_OK) != 0) {
         char *base = SDL_GetBasePath();
         if (base) {

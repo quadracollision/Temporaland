@@ -21,6 +21,7 @@ tar \
   --exclude='.aws' \
   --exclude='.codex' \
   --exclude='dist' \
+  --exclude='Temporaland.desktop' \
   --exclude='github-upload' \
   --exclude='uploads' \
   --exclude='__pycache__' \

@@ -24,8 +24,8 @@ from pathlib import Path
 
 IMPORTS = Path(os.environ.get("TEMPORAMAN_IMPORTS", "/srv/audacity-studio/imports"))
 ESPEAK = Path("/usr/bin/espeak-ng")
-PIPER = Path("/opt/temporaman-piper-1.8.0/bin/python")
-MODEL = Path("/usr/local/share/temporaman/speech/en_US-libritts_r-medium.onnx")
+PIPER = Path(os.environ.get("TEMPORAMAN_PIPER", "/opt/temporaman-piper-1.8.0/bin/python"))
+MODEL = Path(os.environ.get("TEMPORAMAN_SPEECH_MODEL", "/usr/local/share/temporaman/speech/en_US-libritts_r-medium.onnx"))
 PAPLAY = Path("/usr/bin/paplay")
 PREVIEW_VOLUME = 49152
 DEMO_TEXT = "This is a voice preview from Temporaman. How does it sound?"
@@ -177,7 +177,7 @@ def main() -> None:
                     if command == "preview":
                         # Leave headroom when the preview is mixed with other studio audio.
                         subprocess.run(
-                            [str(PAPLAY), "--device=studio", "--stream-name=Speech Preview",
+                            [str(PAPLAY), "--device="+os.environ.get("PULSE_SINK", "studio"), "--stream-name=Speech Preview",
                              f"--volume={PREVIEW_VOLUME}", str(path)],
                             check=True, timeout=90,
                         )

@@ -1,6 +1,7 @@
 # Generated build and release output.
 /build/
 /dist/
+/Temporaland.desktop
 /apps/fm338/build/
 *.o
 *.so

@@ -7,7 +7,7 @@ import subprocess
 from tkinter import filedialog as tk_dialog
 
 
-PICKER = Path("/usr/local/libexec/temporaman-acid-picker")
+PICKER = Path(os.environ.get("TEMPORAMAN_FILE_PICKER", "/usr/local/libexec/temporaman-acid-picker"))
 
 
 def shared_pick(**options):

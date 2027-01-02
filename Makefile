@@ -4,6 +4,9 @@ include $(ROOT)/build-support/native.mk
 
 .PHONY: all tempsamp temporacid fm338 check check-python check-native clean native-helpers run-tempsamp run-temporacid run-temptape run-figsynth2
 all: tempsamp temporacid
+.PHONY: local
+local: all
+	./temporaland
 tempsamp: $(TEMPSAMP_BIN) native-helpers
 temporacid: $(TEMPORACID_BIN) native-helpers
 native-helpers:
